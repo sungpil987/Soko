@@ -15,9 +15,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-35 build-tools;35.0.0'
@@ -42,9 +39,9 @@ jobs:
           path: artifacts/*.png
           if-no-files-found: ignore
       - name: Build installable APK
-        run: gradle --no-daemon :app:assembleRelease
+        run: bash tools/build-apk.sh
       - name: Package APK
-        run: cp app/build/outputs/apk/release/app-release.apk PushDepot-1.1.0.apk
+        run: cp build/cli/PushDepot-1.1.0.apk PushDepot-1.1.0.apk
       - uses: actions/upload-artifact@v4
         with:
           name: PushDepot-1.1.0

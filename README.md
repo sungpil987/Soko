@@ -15,16 +15,16 @@
 
 ## Android 빌드
 
-JDK 17, Gradle 8.9, Android SDK Platform 35가 필요합니다.
+JDK 17, Android SDK Platform 35와 Build Tools 35.0.0이 필요합니다. Android Studio에서는 Gradle 8.9를 사용합니다.
 
 ~~~sh
 node tools/test-pad.js
 node tools/test-progress.js
 node tools/test-engine.js
-gradle :app:assembleRelease
+bash tools/build-apk.sh
 ~~~
 
-APK는 app/build/outputs/apk/release/app-release.apk에 생성됩니다. GitHub Actions의 Build Android APK에서도 모바일 화면 테스트와 빌드를 실행하고 apk 폴더에 결과를 저장합니다.
+CLI APK는 build/cli/PushDepot-1.1.0.apk에 생성됩니다. Android Studio에서는 gradle :app:assembleRelease로도 빌드할 수 있습니다. GitHub Actions의 Build Android APK에서도 모바일 화면 테스트와 빌드를 실행하고 apk 폴더에 결과를 저장합니다.
 
 APK는 개인 테스트용 공개 키로 서명합니다. 1.0.0과 같은 키를 사용하므로 덮어쓰기 설치가 가능합니다. 공개 배포나 Play Store 출시 전에는 본인만 보관하는 릴리스 키로 교체하세요. 키를 바꾸면 기존 앱을 바로 업데이트할 수 없습니다.
 
