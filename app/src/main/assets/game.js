@@ -299,7 +299,7 @@
   });
   const padRoot=document.querySelector('.dpad');
   const padButtons=Array.from(padRoot.querySelectorAll('.pad'));
-  let lastPadPoint=null;
+  let lastPadPoint=null,lastPadPointerAt=-Infinity;
   padControl=new DirectionPad({
     emit:(d,repeat)=>{if(!repeat||!anim)attempt(d,true,repeat?'repeat':'pad');},
     mark:d=>padButtons.forEach(b=>b.classList.toggle('held',Number(b.dataset.dir)===d)),
@@ -308,7 +308,7 @@
   padRoot.addEventListener('pointerdown',e=>{
     const b=e.target.closest('.pad');
     if(!b||e.button!==0)return;
-    e.preventDefault();lastPadPoint={x:e.clientX,y:e.clientY};
+    e.preventDefault();lastPadPointerAt=performance.now();lastPadPoint={x:e.clientX,y:e.clientY};
     try{padRoot.setPointerCapture(e.pointerId);}catch(err){}
     padControl.press(e.pointerId,Number(b.dataset.dir));
   });
@@ -326,7 +326,16 @@
     if(Math.hypot(e.clientX-lastPadPoint.x,e.clientY-lastPadPoint.y)<10)return;
     lastPadPoint={x:e.clientX,y:e.clientY};padControl.slide(e.pointerId,d);
   });
-  padRoot.addEventListener('pointerup',e=>padControl.release(e.pointerId));
+  padRoot.addEventListener('pointerup',e=>{
+    lastPadPointerAt=performance.now();padControl.release(e.pointerId);
+  });
+  // Pointer gestures are already handled on pointerdown. Some WebViews emit
+  // an additional synthetic click after a captured drag.
+  padRoot.addEventListener('click',e=>{
+    if(e.detail!==0||e.pointerType||performance.now()-lastPadPointerAt<500){
+      e.preventDefault();e.stopImmediatePropagation();
+    }
+  },true);
   padRoot.addEventListener('pointercancel',e=>padControl.cancel(e.pointerId));
   padRoot.addEventListener('lostpointercapture',e=>{
     if(e.target===padRoot)padControl.cancel(e.pointerId);

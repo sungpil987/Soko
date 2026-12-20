@@ -36,13 +36,24 @@ const fs=require('node:fs');
       assert.equal(await page.locator('#moves').textContent(),'2');
       await page.evaluate(()=>localStorage.clear());await page.reload();
       // Real pointer capture while sliding between arrows.
+      await page.evaluate(()=>{
+        window.padTrace=[];
+        for(const type of ['pointerdown','pointermove','pointerup','click','lostpointercapture']){
+          document.addEventListener(type,e=>{
+            if(!e.target.closest?.('.dpad'))return;
+            padTrace.push([type,e.target.closest?.('.pad')?.dataset.dir??'root',
+              e.detail,e.pointerType,Math.round(performance.now()),document.querySelector('#moves').textContent]);
+          },true);
+        }
+      });
       const rb=await page.locator('[data-dir="1"]').boundingBox();
       const ub=await page.locator('[data-dir="0"]').boundingBox();
       await page.mouse.move(rb.x+rb.width/2,rb.y+rb.height/2);
       await page.mouse.down();
       await page.mouse.move(ub.x+ub.width/2,ub.y+ub.height/2,{steps:6});
       await page.mouse.up();await page.waitForTimeout(300);
-      assert.equal(await page.locator('#moves').textContent(),'2');
+      const slideMoves=await page.locator('#moves').textContent();
+      assert.equal(slideMoves,'2',JSON.stringify(await page.evaluate(()=>padTrace)));
       await page.evaluate(()=>localStorage.clear());await page.reload();
       const right=page.locator('[data-dir="1"]');
       await right.click();await page.waitForTimeout(150);
