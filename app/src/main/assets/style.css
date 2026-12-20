@@ -127,3 +127,11 @@ h2{font-size:24px;letter-spacing:-1px;line-height:1.2}
   :root{--board-max:min(43vh,calc(100vh - 435px))}
   @supports(height:100dvh){:root{--board-max:min(43dvh,calc(100dvh - 435px))}}
 }
+/* Keep the whole pad visible on shorter phones, even on the largest boards. */
+@media(max-height:670px){
+  :root{--board-max:min(43vh,max(120px,calc(100vh - 445px)))}
+  @supports(height:100dvh){:root{--board-max:min(43dvh,max(120px,calc(100dvh - 445px)))}}
+  .topbar{padding:6px 1px}
+  .main{gap:6px;padding-top:7px}
+  .tip{min-height:40px;padding:4px 8px}
+}
