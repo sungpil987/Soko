@@ -146,7 +146,10 @@
   }
   function attempt(d,manual=true){
     if(modal) return;
-    if(manual){route=[];hintJob++;hintDir=-1;hintUntil=0;}
+    if(manual){
+      route=[];hintJob++;
+      if(hintDir>=0){hintDir=-1;hintUntil=0;update();}
+    }
     if(E.won(board,state)){showWin();return;}
     if(anim){pending=d;return;}
     const next=E.move(board,state,d);
@@ -168,7 +171,9 @@
     clearTransient(); closeSheet(); state=history.pop(); saveSession();update();paint();sound('undo');
   }
   function showSheet(kind,kicker,title,html,closable=true){
+    const hadHint=hintDir>=0;
     clearTransient(); modal=kind;
+    if(hadHint) update();
     $('sheetKicker').textContent=kicker;$('sheetTitle').textContent=title;content.innerHTML=html;
     $('closeBtn').hidden=!closable;overlay.hidden=false;overlay.querySelector('.sheet').scrollTop=0;
     $('closeBtn').focus({preventScroll:true});paint();

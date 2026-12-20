@@ -65,6 +65,10 @@
           <div class="socket-progress"><div class="socket-dots" id="socketDots"></div><b id="placed">0 / 1</b></div>
         </div>
       </section>
+      <section class="tip" id="tip" aria-label="플레이 가이드">
+        <div class="tip-mark"><svg class="icon"><use href="#i-hint"/></svg></div>
+        <div class="tip-body"><span class="tip-label">PLAY GUIDE</span><span id="tipText">구슬을 밀어 둥근 목표에 놓아 보세요.</span></div>
+      </section>
       <section class="control-area" aria-label="게임 조작">
         <div class="side-controls">
           <button class="tool-btn" id="undoBtn"><svg class="icon"><use href="#i-undo"/></svg><span>되돌리기</span></button>
@@ -82,7 +86,7 @@
           <button class="tool-btn" id="stagesBtn"><svg class="icon"><use href="#i-list"/></svg><span>스테이지</span></button>
         </div>
       </section>
-      <div class="tip" id="tip"><span class="tip-dot"></span><span id="tipText">방향키나 스와이프로 구슬을 밀어 보세요.</span></div>
+      <div class="control-note">방향키 길게 누르기 · 판 스와이프 · 빈칸 터치</div>
     </main>
   </div>
   <div class="overlay" id="overlay" hidden>
