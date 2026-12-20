@@ -80,6 +80,21 @@
     }
     return null;
   }
+  // A filled 2×2 block containing an unplaced ball can never be moved.
+  function frozenSquare(b,boxes,at){
+    const x=at%b.w,y=Math.floor(at/b.w),occupied=new Set(boxes);
+    for(let oy=-1;oy<=0;oy++) for(let ox=-1;ox<=0;ox++){
+      let full=true, bad=false;
+      for(let dy=0;dy<2;dy++) for(let dx=0;dx<2;dx++){
+        const xx=x+ox+dx, yy=y+oy+dy, i=yy*b.w+xx;
+        if(xx<0||xx>=b.w||yy<0||yy>=b.h||!b.floor[i]) continue;
+        if(!occupied.has(i)) full=false;
+        else if(!b.goalSet.has(i)) bad=true;
+      }
+      if(full&&bad) return true;
+    }
+    return false;
+  }
   class Heap {
     constructor() { this.a=[]; }
     better(a,b) { return a.f<b.f || (a.f===b.f && a.g>b.g); }
@@ -117,16 +132,20 @@
     heuristic(boxes) {
       const key=boxes.join(',');
       if(this.cache.has(key)) return this.cache.get(key);
-      const ds=this.b.distances; let best=Infinity;
-      const visit=(i,mask,cost)=>{
-        if(cost>=best) return;
-        if(i===boxes.length) { best=cost; return; }
-        for(let j=0;j<ds.length;j++) {
-          const v=ds[j][boxes[i]];
-          if(!(mask&(1<<j)) && v>=0) visit(i+1,mask|(1<<j),cost+v);
+      const ds=this.b.distances, n=boxes.length, size=1<<n;
+      // Minimum assignment in O(n * 2^n), including boards with six balls.
+      const dp=new Float64Array(size); dp.fill(Infinity); dp[0]=0;
+      for(let mask=0;mask<size-1;mask++){
+        if(!Number.isFinite(dp[mask])) continue;
+        let i=0, bits=mask;
+        while(bits){bits&=bits-1;i++;}
+        for(let j=0;j<n;j++){
+          const v=ds[j][boxes[i]], bit=1<<j;
+          if(!(mask&bit)&&v>=0&&dp[mask]+v<dp[mask|bit]) dp[mask|bit]=dp[mask]+v;
         }
-      };
-      visit(0,0,0); this.cache.set(key,best); return best;
+      }
+      const best=dp[size-1];
+      this.cache.set(key,best); return best;
     }
     step(budget=100) {
       const b=this.b;
@@ -140,6 +159,7 @@
           const box=n.boxes[i], dest=b.step(box,d), support=b.step(box,(d+2)%4);
           if(dest<0 || n.boxes.includes(dest) || support<0 || area.first[support]===-2) continue;
           const boxes=n.boxes.slice(); boxes[i]=dest; boxes.sort((a,c)=>a-c);
+          if(frozenSquare(b,boxes,dest)) continue;
           const h=this.heuristic(boxes); if(!Number.isFinite(h)) continue;
           const nextArea=reach(b,box,boxes), key=boxes.join(',')+'|'+nextArea.min, g=n.g+1;
           if(this.seen.has(key) && this.seen.get(key)<=g) continue;

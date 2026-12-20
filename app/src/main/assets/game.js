@@ -2,24 +2,24 @@
   'use strict';
   const E=globalThis.SokoEngine, levels=globalThis.SOKO_LEVELS, art=globalThis.DepotArt;
   const $=id=>document.getElementById(id), pad=n=>String(n).padStart(2,'0');
-  const chapters=['골목 창고','비밀 정비소','부두 창고','야간 물류센터'];
+  const PER_CHAPTER=18;
+  const chapters=['골목 창고','비밀 정비소','부두 창고','야간 물류센터',
+    '지하 보관소','철도 화물창','극지 물류기지','최종 분류장'];
   const directions=['위','오른쪽','아래','왼쪽'];
   const canvas=$('board'), ctx=canvas.getContext('2d');
   const overlay=$('overlay'), content=$('sheetContent');
   const icon=(name,cls='icon')=>'<svg class="'+cls+'" aria-hidden="true"><use href="#i-'+name+'"/></svg>';
   const star=(on=true)=>'<svg class="icon '+(on?'':'empty')+'" aria-hidden="true"><use href="#i-star"/></svg>';
-  const defaults=()=>({version:1,current:0,records:{},sessions:{},settings:{sound:true,vibration:false,motion:true}});
+  const defaults=()=>DepotProgress.defaults();
   let data=defaults(), board, state, history=[], layer, anim=null, pending=null, route=[];
   let hintDir=-1, hintUntil=0, hintJob=0, modal='', frame=0, toastTimer=0, audio=null, facing=2;
+  let padControl=null,pumpTimer=0;
   const device=typeof window.DepotDevice!=='undefined'?window.DepotDevice:null;
   function load(){
     try{
       const raw=device?device.load():localStorage.getItem('push-depot-v1');
       if(!raw) return;
-      const v=JSON.parse(raw);
-      if(v.version!==1 || !v.records || !v.sessions) return;
-      data={...defaults(),...v,settings:{...defaults().settings,...v.settings}};
-      if(!Number.isInteger(data.current)||data.current<0||data.current>=levels.length) data.current=0;
+      data=DepotProgress.restore(JSON.parse(raw),levels);
     }catch(e){data=defaults();}
   }
   function pack(s){return [s.p,s.boxes,s.moves,s.pushes];}
@@ -37,17 +37,20 @@
     }catch(e){ /* Storage can be unavailable in private browser previews. */ }
   }
   function saveSession(){
-    data.sessions[data.current]={s:pack(state),h:history.slice(-160).map(pack),at:Date.now()};
+    data.sessions[data.current]={s:pack(state),h:history.slice(-600).map(pack),at:Date.now()};
+    // Keep deeper undo for the active puzzle and compact background sessions.
+    for(const [key,session] of Object.entries(data.sessions)){
+      if(Number(key)!==data.current&&Array.isArray(session.h))session.h=session.h.slice(-100);
+    }
     const keys=Object.keys(data.sessions).sort((a,b)=>data.sessions[b].at-data.sessions[a].at);
     for(const k of keys.slice(8)) if(+k!==data.current) delete data.sessions[k];
     save();
   }
-  function unlocked(){
-    let n=0; while(n<levels.length-1 && data.records[n]) n++;
-    return n;
-  }
+  function unlocked(){return DepotProgress.unlocked(data,levels.length);}
   function clearTransient(){
     anim=null; pending=null; route=[]; hintDir=-1; hintUntil=0; hintJob++;
+    if(pumpTimer){clearTimeout(pumpTimer);pumpTimer=0;}
+    if(padControl)padControl.cancel();
   }
   function openLevel(n){
     if(n<0||n>=levels.length||n>unlocked()) return;
@@ -56,21 +59,22 @@
     state=E.copy(board.initial); history=[];
     if(saved&&valid(saved.s)){
       state=unpack(saved.s);
-      if(Array.isArray(saved.h)) history=saved.h.filter(valid).slice(-160).map(unpack);
+      if(Array.isArray(saved.h)) history=saved.h.filter(valid).slice(-600).map(unpack);
     }
     facing=2;
     canvas.width=board.w*art.T; canvas.height=board.h*art.T;
     canvas.style.setProperty('--ratio',board.w/board.h);
-    layer=art.tileLayer(board,Math.floor(n/12));
+    layer=art.tileLayer(board,Math.floor(n/PER_CHAPTER));
     closeSheet(); update(); saveSession(); paint();
     if(E.won(board,state)) showWin();
   }
   function update(){
-    const n=data.current, ch=Math.floor(n/12);
+    const n=data.current, ch=Math.floor(n/PER_CHAPTER);
     $('chapterChip').textContent='CHAPTER '+pad(ch+1);
     $('chapterName').textContent=chapters[ch];
-    $('chapterProgress').textContent=Array.from({length:12},(_,i)=>!!data.records[ch*12+i]).filter(Boolean).length+' / 12';
+    $('chapterProgress').textContent=Array.from({length:PER_CHAPTER},(_,i)=>!!data.records[ch*PER_CHAPTER+i]).filter(Boolean).length+' / '+PER_CHAPTER;
     $('levelNo').textContent=pad(n+1);
+    $('levelTotal').textContent='/ '+levels.length;
     $('moves').textContent=state.moves;
     $('pushes').textContent=state.pushes;
     $('boardFrame').dataset.theme=String(ch);
@@ -84,7 +88,7 @@
       n===0?'구슬을 밀어 둥근 목표에 놓아 보세요.':
       n===1?'구슬은 한 번에 하나만 밀 수 있어요.':
       n===2?'구슬은 당길 수 없으니 밀기 전에 살펴보세요.':
-      '방향키를 길게 누르거나 판을 밀어 이동하세요.';
+      '구슬 '+board.goals.length+'개를 목표에 놓으세요. 방향을 바꾸며 밀 수 있어요.';
   }
   function paint(t=performance.now()){
     if(!board||!layer) return;
@@ -101,11 +105,17 @@
     if(hintDir>=0&&t>hintUntil){hintDir=-1;$('tipText').textContent='방향키나 스와이프로 구슬을 밀어 보세요.';}
     art.draw(ctx,board,state,layer,a,hintDir,t,facing);
     if(anim||hintDir>=0){if(!frame) frame=requestAnimationFrame(tick);}
-    else if(!modal){
-      const d=pending!==null?pending:(route.length?route.shift():null);
+    else schedulePump();
+  }
+  function schedulePump(){
+    if(pumpTimer||modal||anim||(!pending&&!route.length))return;
+    pumpTimer=setTimeout(()=>{
+      pumpTimer=0;
+      if(modal||anim)return;
+      const command=pending||(route.length?{dir:route.shift(),source:'route'}:null);
       pending=null;
-      if(d!==null) setTimeout(()=>{if(!modal&&!anim) attempt(d,false);},20);
-    }
+      if(command)attempt(command.dir,false,command.source);
+    },20);
   }
   function tick(t){frame=0;paint(t);}
   function redraw(){if(!frame) frame=requestAnimationFrame(tick);}
@@ -144,18 +154,23 @@
       data.records[n]=value;
     }
   }
-  function attempt(d,manual=true){
-    if(modal) return;
+  function attempt(d,manual=true,source='manual'){
+    if(modal)return;
     if(manual){
-      route=[];hintJob++;
+      if(source==='manual'&&padControl)padControl.cancel();
+      route=[];pending=null;hintJob++;
       if(hintDir>=0){hintDir=-1;hintUntil=0;update();}
     }
     if(E.won(board,state)){showWin();return;}
-    if(anim){pending=d;return;}
+    if(anim){
+      // Repeats never accumulate behind an animation.
+      if(source!=='repeat')pending={dir:d,source};
+      return;
+    }
     const next=E.move(board,state,d);
-    if(!next){pending=null;route=[];if(manual) sound('blocked');return;}
+    if(!next){pending=null;route=[];if(manual){update();sound('blocked');}return;}
     const from=E.copy(state);
-    history.push(from); if(history.length>160) history.shift();
+    history.push(from); if(history.length>1200) history.shift();
     state=next;facing=d;
     const pushed=state.pushes>from.pushes, win=E.won(board,state);
     if(win){record();pending=null;route=[];}
@@ -190,17 +205,24 @@
       '<button class="action" data-action="replay">다시하기</button>'+
       (last?'':'<button class="action primary" data-action="next">다음 스테이지</button>')+'</div>');
   }
-  function showStages(){
-    let html='<p class="muted">완료한 스테이지의 별과 기록이 저장돼요.</p>';
-    for(let ch=0;ch<chapters.length;ch++){
-      html+='<div class="chapter-section"><h3>'+pad(ch+1)+' · '+chapters[ch]+'</h3><div class="stage-grid">';
-      for(let n=ch*12;n<(ch+1)*12;n++){
-        const r=data.records[n], locked=n>unlocked();
-        html+='<button class="stage-cell '+(n===data.current?'current':'')+'" data-action="stage" data-index="'+n+'" '+(locked?'disabled':'')+' aria-label="스테이지 '+(n+1)+(locked?' 잠김':'')+'">'+pad(n+1)+
-          (locked?icon('lock','icon lock'):r?'<span class="mini-stars">'+Array.from({length:r.stars},()=>star()).join('')+'</span>':'<span class="muted">열림</span>')+'</button>';
-      }
-      html+='</div></div>';
+  function showStages(ch=Math.floor(data.current/PER_CHAPTER)){
+    if(!Number.isInteger(ch)||ch<0||ch>=chapters.length)return;
+    const ranks=['입문','초급','중급','고급','숙련','전문','마스터','전설'];
+    const completed=Object.keys(data.records).length;
+    const totalStars=Object.values(data.records).reduce((sum,r)=>sum+(r.stars||0),0);
+    let html='<p class="muted">완료 '+completed+' / '+levels.length+' · 별 '+totalStars+' / '+levels.length*3+'</p>';
+    html+='<div class="chapter-tabs" aria-label="구역 선택">';
+    for(let i=0;i<chapters.length;i++){
+      html+='<button class="chapter-tab" data-action="chapter" data-index="'+i+'" aria-pressed="'+(i===ch)+'">'+
+        '<b>'+pad(i+1)+'</b><span>'+ranks[i]+'</span></button>';
     }
+    html+='</div><div class="chapter-section"><h3>'+pad(ch+1)+' · '+chapters[ch]+' · '+ranks[ch]+'</h3><div class="stage-grid">';
+    for(let n=ch*PER_CHAPTER;n<Math.min((ch+1)*PER_CHAPTER,levels.length);n++){
+      const r=data.records[n],locked=n>unlocked();
+      html+='<button class="stage-cell '+(n===data.current?'current':'')+'" data-action="stage" data-index="'+n+'" '+(locked?'disabled':'')+' aria-label="스테이지 '+(n+1)+(locked?' 잠김':'')+'">'+pad(n+1)+
+        (locked?icon('lock','icon lock'):r?'<span class="mini-stars">'+Array.from({length:r.stars},()=>star()).join('')+'</span>':'<span class="muted">열림</span>')+'</button>';
+    }
+    html+='</div></div>';
     showSheet('stages','STAGE SELECT','스테이지 선택',html);
   }
   function showSettings(){
@@ -230,13 +252,16 @@
   }
   function hint(){
     if(modal||E.won(board,state)) return;
+    if(padControl)padControl.cancel();
     route=[];pending=null;hintDir=-1;
     const token=++hintJob, search=new E.HintSearch(board,state,20000), started=performance.now();
     $('tipText').textContent='다음 이동을 찾고 있어요…';
     function work(){
       if(token!==hintJob||modal) return;
-      const result=search.step(60);
-      if(result.status==='searching'&&performance.now()-started<5000){setTimeout(work,0);return;}
+      const sliceEnd=performance.now()+8;
+      let result;
+      do{result=search.step(8);}while(result.status==='searching'&&performance.now()<sliceEnd);
+      if(result.status==='searching'&&performance.now()-started<8000){setTimeout(work,0);return;}
       if(result.status==='solved'&&result.dir>=0){
         hintDir=result.dir;hintUntil=performance.now()+4500;
         $('tipText').textContent='힌트 · '+directions[hintDir]+'쪽으로 이동하세요.';
@@ -251,7 +276,7 @@
   $('undoBtn').addEventListener('click',undo);
   $('resetBtn').addEventListener('click',confirmReset);
   $('hintBtn').addEventListener('click',hint);
-  $('stagesBtn').addEventListener('click',showStages);
+  $('stagesBtn').addEventListener('click',()=>showStages());
   $('settingsBtn').addEventListener('click',showSettings);
   $('closeBtn').addEventListener('click',()=>{closeSheet();paint();});
   overlay.addEventListener('click',e=>{if(e.target===overlay){closeSheet();paint();}});
@@ -260,6 +285,7 @@
     switch(b.dataset.action){
       case 'close':closeSheet();paint();break;
       case 'stages':showStages();break;
+      case 'chapter':showStages(Number(b.dataset.index));break;
       case 'help':showHelp();break;
       case 'stage':openLevel(Number(b.dataset.index));break;
       case 'next':openLevel(data.current+1);break;
@@ -271,26 +297,51 @@
         break;
     }
   });
-  let holdDelay=0,holdLoop=0,held=null;
-  function release(){
-    clearTimeout(holdDelay);clearInterval(holdLoop);
-    if(held) held.classList.remove('held');held=null;
-  }
-  document.querySelectorAll('.pad').forEach(b=>{
-    b.addEventListener('pointerdown',e=>{
-      if(e.button!==0) return;
-      e.preventDefault();release();held=b;b.classList.add('held');
-      try{b.setPointerCapture(e.pointerId);}catch(err){}
-      const d=Number(b.dataset.dir);attempt(d);
-      holdDelay=setTimeout(()=>{holdLoop=setInterval(()=>attempt(d),145);},330);
-    });
-    for(const name of ['pointerup','pointercancel','lostpointercapture']) b.addEventListener(name,release);
-    b.addEventListener('click',e=>{if(e.detail===0) attempt(Number(b.dataset.dir));});
+  const padRoot=document.querySelector('.dpad');
+  const padButtons=Array.from(padRoot.querySelectorAll('.pad'));
+  let lastPadPoint=null;
+  padControl=new DirectionPad({
+    emit:(d,repeat)=>{if(!repeat||!anim)attempt(d,true,repeat?'repeat':'pad');},
+    mark:d=>padButtons.forEach(b=>b.classList.toggle('held',Number(b.dataset.dir)===d)),
+    discard:()=>{if(pending&&(pending.source==='pad'||pending.source==='repeat'))pending=null;}
+  });
+  padRoot.addEventListener('pointerdown',e=>{
+    const b=e.target.closest('.pad');
+    if(!b||e.button!==0)return;
+    e.preventDefault();lastPadPoint={x:e.clientX,y:e.clientY};
+    try{padRoot.setPointerCapture(e.pointerId);}catch(err){}
+    padControl.press(e.pointerId,Number(b.dataset.dir));
+  });
+  padRoot.addEventListener('pointermove',e=>{
+    if(!padControl.owner||padControl.owner.id!==e.pointerId)return;
+    const r=padRoot.getBoundingClientRect();
+    if(e.clientX<r.left-12||e.clientX>r.right+12||e.clientY<r.top-12||e.clientY>r.bottom+12){
+      padControl.cancel(e.pointerId);return;
+    }
+    const b=document.elementFromPoint(e.clientX,e.clientY)?.closest('.pad');
+    if(!b||!padRoot.contains(b)||!lastPadPoint)return;
+    const br=b.getBoundingClientRect(),d=Number(b.dataset.dir);
+    if(d===padControl.owner.dir)return;
+    if(e.clientX<br.left+5||e.clientX>br.right-5||e.clientY<br.top+5||e.clientY>br.bottom-5)return;
+    if(Math.hypot(e.clientX-lastPadPoint.x,e.clientY-lastPadPoint.y)<10)return;
+    lastPadPoint={x:e.clientX,y:e.clientY};padControl.slide(e.pointerId,d);
+  });
+  padRoot.addEventListener('pointerup',e=>padControl.release(e.pointerId));
+  padRoot.addEventListener('pointercancel',e=>padControl.cancel(e.pointerId));
+  padRoot.addEventListener('lostpointercapture',e=>{
+    if(e.target===padRoot)padControl.cancel(e.pointerId);
+  });
+  document.addEventListener('pointerdown',e=>{
+    if(e.target.closest('.tool-btn,.top-action,.overlay'))padControl.cancel();
+  },true);
+  padButtons.forEach(b=>{
+    b.addEventListener('click',e=>{if(e.detail===0&&!e.pointerType)attempt(Number(b.dataset.dir));});
     b.addEventListener('contextmenu',e=>e.preventDefault());
   });
   let pointer=null;
   canvas.addEventListener('pointerdown',e=>{
     if(e.button!==0||modal) return;
+    if(padControl)padControl.cancel();
     pointer={x:e.clientX,y:e.clientY,id:e.pointerId};
     try{canvas.setPointerCapture(e.pointerId);}catch(err){}
     e.preventDefault();
@@ -327,7 +378,7 @@
     if(modal){closeSheet();paint();return true;}
     return false;
   };
-  window.addEventListener('blur',release);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){release();if(state)saveSession();}});
+  window.addEventListener('blur',()=>{if(padControl)padControl.cancel();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(padControl)padControl.cancel();if(state)saveSession();}});
   load();openLevel(data.current);
 })();

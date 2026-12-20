@@ -6,7 +6,11 @@
     {floor:'#d9b981',alt:'#d5b47d',seam:'#bb975f',fleck:'#edcf99',wall:'#425961',top:'#738890',edge:'#293c44',light:'#95a6a5',brick:'#526971',socket:'#ab5739',ring:'#f7d58b'},
     {floor:'#adc2a5',alt:'#a8bda0',seam:'#89a18a',fleck:'#c7d8bc',wall:'#3e5d58',top:'#6c8a78',edge:'#293e3d',light:'#91aa94',brick:'#506e62',socket:'#9b5737',ring:'#f5d08a'},
     {floor:'#a1b6c8',alt:'#9aafc3',seam:'#8097ae',fleck:'#c0d3df',wall:'#435870',top:'#70849c',edge:'#2b3d52',light:'#93a5ba',brick:'#536981',socket:'#9c523b',ring:'#f4cf8a'},
-    {floor:'#bbaac5',alt:'#b4a1bf',seam:'#9b87a7',fleck:'#d7c5dd',wall:'#594e68',top:'#81738f',edge:'#3b314b',light:'#a596ad',brick:'#695d77',socket:'#94523d',ring:'#f6d18c'}
+    {floor:'#bbaac5',alt:'#b4a1bf',seam:'#9b87a7',fleck:'#d7c5dd',wall:'#594e68',top:'#81738f',edge:'#3b314b',light:'#a596ad',brick:'#695d77',socket:'#94523d',ring:'#f6d18c'},
+    {floor:'#c5a589',alt:'#bfa087',seam:'#a38370',fleck:'#dfbea0',wall:'#624c49',top:'#92706a',edge:'#402f35',light:'#ad8980',brick:'#745752',socket:'#843f36',ring:'#f6d18c'},
+    {floor:'#b5b59a',alt:'#adad93',seam:'#929378',fleck:'#d3d2b4',wall:'#525d48',top:'#7e8967',edge:'#343e35',light:'#a0a784',brick:'#657155',socket:'#905039',ring:'#f6d18c'},
+    {floor:'#a7c4c7',alt:'#9ebdc1',seam:'#819fa8',fleck:'#c6dedb',wall:'#3b5667',top:'#668498',edge:'#263c51',light:'#91adba',brick:'#4c6a7d',socket:'#99553a',ring:'#f6d18c'},
+    {floor:'#c7a7ad',alt:'#bf9fa8',seam:'#a38395',fleck:'#e0c2c5',wall:'#604755',top:'#8b6878',edge:'#3d303f',light:'#ac8996',brick:'#745564',socket:'#864539',ring:'#f6d18c'}
   ];
   function rect(c,color,x,y,w,h){c.fillStyle=color;c.fillRect(x,y,w,h);}
   function tileLayer(board,theme){
