@@ -34,7 +34,8 @@ const fs=require('node:fs');
       assert.equal(await page.locator('#moves').textContent(),'2');
       await page.waitForTimeout(400);
       assert.equal(await page.locator('#moves').textContent(),'2');
-      await page.evaluate(()=>localStorage.clear());await page.reload();
+      await page.locator('#resetBtn').click();
+      await page.locator('[data-action="replay"]').click();
       // Real pointer capture while sliding between arrows.
       await page.evaluate(()=>{
         window.padTrace=[];
@@ -54,7 +55,8 @@ const fs=require('node:fs');
       await page.mouse.up();await page.waitForTimeout(300);
       const slideMoves=await page.locator('#moves').textContent();
       assert.equal(slideMoves,'2',JSON.stringify(await page.evaluate(()=>padTrace)));
-      await page.evaluate(()=>localStorage.clear());await page.reload();
+      await page.locator('#resetBtn').click();
+      await page.locator('[data-action="replay"]').click();
       const right=page.locator('[data-dir="1"]');
       await right.click();await page.waitForTimeout(150);
       await right.click();await page.waitForTimeout(150);
@@ -83,13 +85,19 @@ const fs=require('node:fs');
       await page.locator('[data-action="help"]').click();
       assert.equal(await page.locator('#sheetTitle').textContent(),'게임 방법');
       await page.locator('[data-action="close"]').click();
+      // Inject a fixture before game boot, after the previous page has saved.
+      await page.addInitScript(()=>{
+        if(window.name.startsWith('depot-test:')){
+          localStorage.setItem('push-depot-v1',window.name.slice(11));window.name='';
+        }
+      });
       const migrated=await page.evaluate(()=>{
         const n=SOKO_LEVELS.findIndex(v=>v.legacyIndex===25),b=SokoEngine.parse(SOKO_LEVELS[n].rows);
         const next=[0,1,2,3].map(d=>SokoEngine.move(b,b.initial,d)).find(Boolean);
         const pack=[next.p,next.boxes,next.moves,next.pushes];
-        localStorage.setItem('push-depot-v1',JSON.stringify({version:1,current:25,
+        window.name='depot-test:'+JSON.stringify({version:1,current:25,
           records:{0:{stars:3},24:{stars:2}},sessions:{25:{s:pack,h:[],at:Date.now()}},
-          settings:{sound:false,vibration:false,motion:true}}));
+          settings:{sound:false,vibration:false,motion:true}});
         return n;
       });
       await page.reload();
@@ -100,7 +108,7 @@ const fs=require('node:fs');
         const v=JSON.parse(localStorage.getItem('push-depot-v1'));
         v.current=143;v.unlockThrough=143;v.sessions={};
         v.records=Object.fromEntries(Array.from({length:143},(_,i)=>[i,{stars:1,moves:20,pushes:10}]));
-        localStorage.setItem('push-depot-v1',JSON.stringify(v));
+        window.name='depot-test:'+JSON.stringify(v);
       });
       await page.reload();
       assert.equal(await page.locator('#levelNo').textContent(),'144');
