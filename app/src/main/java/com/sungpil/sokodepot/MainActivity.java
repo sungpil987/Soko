@@ -86,7 +86,7 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public String load() { return preferences.getString("progress", ""); }
         @JavascriptInterface public void save(String data) {
-            if (data != null && data.length() <= 1000000) preferences.edit().putString("progress", data).apply();
+            if (data != null) preferences.edit().putString("progress", data).apply();
         }
         @SuppressWarnings("deprecation")
         @JavascriptInterface public void pulse() {

@@ -1,150 +1,156 @@
-/* Hand-drawn, low-resolution tiles and sprites. Rendered at 24 pixels per tile. */
+/* 32 × 32 hand-painted pixel tiles. Every mark is an integer-sized rectangle. */
 (function(root){
   'use strict';
-  const T=24;
+  const T=32;
   const palettes=[
-    {floor:'#d9b981',alt:'#d5b47d',seam:'#bb975f',fleck:'#edcf99',wall:'#425961',top:'#738890',edge:'#293c44',light:'#95a6a5',brick:'#526971',socket:'#ab5739',ring:'#f7d58b'},
-    {floor:'#adc2a5',alt:'#a8bda0',seam:'#89a18a',fleck:'#c7d8bc',wall:'#3e5d58',top:'#6c8a78',edge:'#293e3d',light:'#91aa94',brick:'#506e62',socket:'#9b5737',ring:'#f5d08a'},
-    {floor:'#a1b6c8',alt:'#9aafc3',seam:'#8097ae',fleck:'#c0d3df',wall:'#435870',top:'#70849c',edge:'#2b3d52',light:'#93a5ba',brick:'#536981',socket:'#9c523b',ring:'#f4cf8a'},
-    {floor:'#bbaac5',alt:'#b4a1bf',seam:'#9b87a7',fleck:'#d7c5dd',wall:'#594e68',top:'#81738f',edge:'#3b314b',light:'#a596ad',brick:'#695d77',socket:'#94523d',ring:'#f6d18c'},
-    {floor:'#c5a589',alt:'#bfa087',seam:'#a38370',fleck:'#dfbea0',wall:'#624c49',top:'#92706a',edge:'#402f35',light:'#ad8980',brick:'#745752',socket:'#843f36',ring:'#f6d18c'},
-    {floor:'#b5b59a',alt:'#adad93',seam:'#929378',fleck:'#d3d2b4',wall:'#525d48',top:'#7e8967',edge:'#343e35',light:'#a0a784',brick:'#657155',socket:'#905039',ring:'#f6d18c'},
-    {floor:'#a7c4c7',alt:'#9ebdc1',seam:'#819fa8',fleck:'#c6dedb',wall:'#3b5667',top:'#668498',edge:'#263c51',light:'#91adba',brick:'#4c6a7d',socket:'#99553a',ring:'#f6d18c'},
-    {floor:'#c7a7ad',alt:'#bf9fa8',seam:'#a38395',fleck:'#e0c2c5',wall:'#604755',top:'#8b6878',edge:'#3d303f',light:'#ac8996',brick:'#745564',socket:'#864539',ring:'#f6d18c'}
-  ];
-  function rect(c,color,x,y,w,h){c.fillStyle=color;c.fillRect(x,y,w,h);}
-  function tileLayer(board,theme){
-    const p=palettes[theme], canvas=document.createElement('canvas');
-    canvas.width=board.w*T; canvas.height=board.h*T;
-    const c=canvas.getContext('2d');
-    for(let y=0;y<board.h;y++) for(let x=0;x<board.w;x++){
-      const i=y*board.w+x, X=x*T, Y=y*T, seed=(x*31+y*47+x*y*7)%97;
-      if(board.floor[i]){
-        rect(c,seed%3===0?p.alt:p.floor,X,Y,T,T);
-        rect(c,p.seam,X,Y+23,24,1); rect(c,p.seam,X+23,Y,1,24);
-        rect(c,p.fleck,X+2,Y+2,2,1);
-        if(seed%2===0) {rect(c,p.fleck,X+15+(seed%4),Y+15,2,1);rect(c,p.seam,X+16,Y+17,1,1);}
-        if(seed%5===0) {rect(c,p.seam,X+5,Y+17,3,1);rect(c,p.fleck,X+7,Y+18,2,1);}
-        // A one-pixel inset shadow grounds each wall against the floor.
-        if(y>0&&!board.floor[i-board.w]) {rect(c,p.seam,X,Y,24,2);rect(c,p.seam,X,Y+2,24,1);}
-        if(x>0&&!board.floor[i-1]) rect(c,p.seam,X,Y,2,24);
-        if(board.goalSet.has(i)) socket(c,X,Y,p);
+    ['#b89969','#b29464','#94784f','#d4b783','#806341','#604731','#8e6946','#ad8456','#d6ab71','#edc48a','#493c35'],
+    ['#93a78b','#8da286','#768d72','#b0c3a0','#647b68','#40594e','#597466','#76937d','#9bb79a','#c4d4b0','#354b43'],
+    ['#8ca5b5','#869fb0','#6b8598','#adc4ce','#596e85','#394c64','#526c83','#718aa0','#9db0c4','#c4d4dd','#2d3d52'],
+    ['#a793b2','#a18cab','#877397','#c3afd0','#725f82','#4e415e','#6c5a7c','#897598','#b09abd','#d5c0d6','#3b3349'],
+    ['#b38d72','#ad876f','#936e5c','#d0aa89','#805b50','#5b403e','#79534a','#996d5b','#c99379','#ebbb96','#493336'],
+    ['#a3a386','#9d9e80','#82866c','#c0c19f','#6f775e','#48533f','#65704e','#828d68','#a4ac84','#c9c9a5','#374333'],
+    ['#90afb0','#89a9ab','#718e96','#b1ccca','#5d7788','#394e64','#536d80','#7292a0','#9fbac1','#c5d9d4','#2d4053'],
+    ['#b08e99','#aa8994','#926e82','#caaab2','#805e76','#573d52','#73516a','#946c83','#bd96a5','#dfb9bb','#443145']
+  ].map(a=>Object.fromEntries(['floor','alt','seam','grain','rim','edge','wall','face','cap','shine','void'].map((k,i)=>[k,a[i]])));
+  function rect(c,col,x,y,w,h){c.fillStyle=col;c.fillRect(x,y,w,h);}
+  function rows(c,col,x,y,spans){
+    for(let i=0;i<spans.length;i++){const w=spans[i];if(w)rect(c,col,x+(32-w)/2,y+i*2,w,2);}
+  }
+  function socket(c,x,y,p){
+    // Recessed, octagonal brass floor socket.
+    rows(c,'#59402d',x,y+4,[10,16,20,22,24,24,24,24,22,20,16,10]);
+    rows(c,'#d69a4c',x,y+5,[8,14,18,20,22,22,22,22,20,18,14,8]);
+    rows(c,'#f6cb76',x,y+7,[8,14,18,18,18,18,18,18,14,8]);
+    rows(c,'#84603c',x,y+9,[8,12,14,14,14,14,12,8]);
+    rows(c,p.rim,x,y+11,[6,10,10,10,10,6]);
+    rect(c,'#ffe2a0',x+9,y+7,7,2);
+    rect(c,'#e8b45c',x+14,y+14,4,2);rect(c,'#e8b45c',x+15,y+12,2,6);
+    for(const [a,b] of [[5,14],[25,14],[14,5],[14,25]])rect(c,'#74482c',x+a,y+b,2,2);
+  }
+  function tileLayer(b,theme){
+    const p=palettes[theme%palettes.length],cv=document.createElement('canvas');
+    cv.width=b.w*T;cv.height=b.h*T;const c=cv.getContext('2d');
+    function floor(x,y){return x>=0&&y>=0&&x<b.w&&y<b.h&&!!b.floor[y*b.w+x];}
+    for(let y=0;y<b.h;y++)for(let x=0;x<b.w;x++){
+      const i=y*b.w+x,X=x*T,Y=y*T,seed=(x*73+y*41+x*y*19)>>>0;
+      const R=(col,a,d,w,h)=>rect(c,col,X+a,Y+d,w,h);
+      if(b.floor[i]){
+        R(p.floor,0,0,32,32);
+        // Worn square slabs with offset joints and fine mineral flecks.
+        if(seed%3===0)R(p.alt,1,1,30,30);
+        R(p.seam,0,30,32,2);R(p.seam,30,0,2,32);
+        R(p.grain,1,1,28,1);R(p.grain,1,2,1,26);
+        R(p.seam,3,3,1,1);R(p.grain,26,26,2,1);
+        for(let k=0;k<5;k++){
+          const a=3+((seed*13+k*17)%25),d=4+((seed*7+k*11)%24);
+          R(k%3===0?p.seam:p.grain,a,d,k%2?2:1,1);
+        }
+        if(seed%4===0){R(p.seam,5,20,5,1);R(p.seam,9,21,2,2);R(p.grain,6,22,3,1);}
+        if(!floor(x,y-1)){R(p.rim,0,0,32,3);R(p.seam,0,3,32,2);}
+        if(!floor(x-1,y)){R(p.rim,0,0,3,32);R(p.seam,3,0,2,30);}
+        if(b.goalSet.has(i))socket(c,X,Y,p);
       }else{
-        rect(c,p.edge,X,Y,T,T);
-        rect(c,p.wall,X+1,Y+1,22,22);
-        rect(c,p.top,X+1,Y+1,22,5);
-        rect(c,p.light,X+2,Y+1,19,1);
-        rect(c,p.edge,X+1,Y+6,22,2);
-        rect(c,p.brick,X+2,Y+8,20,6);
-        rect(c,p.edge,X+1,Y+15,22,1);
-        const joint=(y%2===0?9:16);
-        rect(c,p.edge,X+joint,Y+8,2,7);
-        rect(c,p.top,X+joint+2,Y+9,1,4);
-        rect(c,p.brick,X+2,Y+17,20,4);
-        rect(c,p.edge,X+(y%2===0?17:7),Y+17,1,5);
-        if(seed%3===0) rect(c,p.light,X+4,Y+10,2,1);
-        // Strong rim on the exposed sides.
-        if(x>0&&board.floor[i-1]) {rect(c,p.light,X,Y+2,2,18);rect(c,p.edge,X,Y+20,2,3);}
-        if(x<board.w-1&&board.floor[i+1]) rect(c,p.edge,X+22,Y,2,24);
-        if(y<board.h-1&&board.floor[i+board.w]){
-          rect(c,p.edge,X,Y+21,24,3);rect(c,p.top,X+2,Y+20,20,1);
+        R(p.void,0,0,32,32);
+        // Leave deep spaces dark. Only exposed walls get masonry and trim.
+        const near=floor(x-1,y)||floor(x+1,y)||floor(x,y-1)||floor(x,y+1)||
+          floor(x-1,y-1)||floor(x+1,y-1)||floor(x-1,y+1)||floor(x+1,y+1);
+        if(!near){if(seed%4===0)R(p.edge,7,8,2,2);continue;}
+        R(p.edge,0,0,32,32);R(p.wall,1,1,30,30);
+        R(p.cap,1,1,30,8);R(p.shine,2,1,27,2);R(p.face,2,6,27,2);
+        R(p.edge,0,9,32,2);R(p.face,1,11,30,8);
+        R(p.wall,1,17,30,2);R(p.edge,0,19,32,2);
+        R(p.face,1,21,30,7);R(p.wall,1,27,30,3);R(p.edge,0,30,32,2);
+        const j=y%2?10:21;
+        R(p.edge,j,11,2,8);R(p.cap,j+2,12,1,5);
+        R(p.edge,32-j,21,2,8);R(p.cap,33-j,22,1,4);
+        R(p.cap,4,12,4,1);R(p.wall,5,15,2,1);
+        if(seed%3===0){R(p.cap,23,23,3,1);R(p.wall,22,25,2,1);}
+        // Square rivets and a warm brass reinforcement at intervals.
+        if((x+2*y)%5===0){
+          R(p.edge,4,3,4,4);R(p.shine,5,3,2,2);
+          R(p.edge,24,3,4,4);R(p.shine,25,3,2,2);
+        }
+        if(floor(x,y+1)){R(p.edge,0,28,32,4);R(p.cap,2,27,28,2);}
+        if(floor(x-1,y)){R(p.shine,0,3,2,24);R(p.edge,2,27,2,4);}
+        if(floor(x+1,y)){R(p.edge,29,1,3,30);}
+      }
+    }
+    return cv;
+  }
+  function ball(c,x,y,placed){
+    x=Math.round(x);y=Math.round(y);
+    const R=(col,a,b,w,h)=>rect(c,col,x+a,y+b,w,h);
+    R('#514b3d',5,27,23,3);R('#665640',8,30,17,1);
+    rows(c,'#142f49',x,y+3,[10,16,20,24,26,26,26,26,24,20,16,10]);
+    rows(c,'#146188',x,y+5,[10,16,20,22,24,24,24,22,20,16]);
+    rows(c,'#218db4',x,y+6,[8,14,18,20,22,22,20,18,14,8]);
+    R('#35afd1',8,9,12,3);R('#55c9df',10,8,8,3);R('#99ebed',9,11,5,3);
+    R('#e0fff1',11,9,4,2);R('#c1f8ef',8,14,3,2);
+    R('#18789d',22,14,3,6);R('#14567c',19,21,5,3);R('#16496d',12,24,8,2);
+    R('#58b8cf',13,20,5,2);R('#8bd7dc',15,19,4,1);
+    if(placed){R('#ffe19a',23,5,3,2);R('#ffe19a',24,4,1,4);R('#f7c86e',5,23,2,2);}
+  }
+  function hero(c,x,y,dir,walk){
+    x=Math.round(x);y=Math.round(y);
+    const R=(col,a,b,w,h)=>rect(c,col,x+a,y+b,w,h);
+    const ink='#302a36',dark='#693738',red='#c94737',lit='#fa7650',gold='#f3bc61',
+      skin='#edaa70',pale='#ffd197',sShade='#b96d4d',den='#256b7c',denHi='#4195a0',boot='#49353a';
+    R('#584736',6,28,21,3);R('#715739',9,30,15,1);
+    const stride=walk?2:0;
+    R(ink,8,22,7,6+stride);R(ink,18,22,7,6-stride);
+    R(den,9,23,5,4+stride);R(denHi,10,23,2,3+stride);
+    R(den,19,23,5,4-stride);
+    R(boot,6,27+stride,9,3);R(boot,18,27-stride,9,3);
+    R('#97705a',7,27+stride,5,1);R('#97705a',19,27-stride,5,1);
+    R(ink,6,16,21,8);R(ink,4,17,4,6);R(ink,25,17,4,6);
+    R(red,7,17,19,6);R(lit,6,18,4,4);R(dark,24,18,3,5);
+    R(skin,5,22,4,3);R(sShade,24,22,4,3);
+    R(den,11,17,4,7);R(den,19,17,4,7);R(den,13,21,8,4);
+    R(denHi,14,22,6,2);R(gold,12,18,2,2);R(gold,20,18,2,2);
+    R(ink,7,7,19,10);R(ink,5,10,3,5);R(ink,25,10,3,5);
+    R(sShade,8,9,17,7);R(skin,9,9,15,7);R(pale,10,10,11,4);
+    if(dir===0){
+      R(dark,8,11,17,5);R(red,9,10,15,4);R(lit,11,11,8,1);
+    }else if(dir===1||dir===3){
+      const right=dir===1;
+      R(dark,right?9:21,11,3,5);R(ink,right?21:10,11,2,3);
+      R(pale,right?23:7,13,3,2);R(sShade,right?19:12,15,3,1);
+    }else{
+      R(ink,11,11,2,3);R(ink,20,11,2,3);R(sShade,15,15,4,1);
+    }
+    // Stepped cap silhouette, stitching and a directional brim.
+    R(ink,9,3,15,2);R(ink,6,5,21,5);R(dark,7,7,19,3);
+    R(red,8,5,17,4);R(red,10,4,13,3);R(lit,11,4,8,2);
+    R(lit,9,6,4,2);R(gold,21,5,2,2);
+    const bx=dir===3?4:dir===1?9:7, bw=dir===1||dir===3?20:19;
+    R(ink,bx,9,bw,2);R(red,bx+1,9,bw-2,1);
+    R('#e98152',bx+2,9,5,1);
+  }
+  function draw(c,b,s,layer,anim,hint,time,facing=2){
+    c.imageSmoothingEnabled=false;c.drawImage(layer,0,0);
+    const xy=i=>[i%b.w*T,Math.floor(i/b.w)*T];
+    let px,py,face=anim?anim.dir:facing;
+    if(anim){
+      const a=xy(anim.from.p),z=xy(s.p),t=1-Math.pow(1-anim.t,2);
+      px=a[0]+(z[0]-a[0])*t;py=a[1]+(z[1]-a[1])*t;
+      const pushed=s.pushes>anim.from.pushes,dest=pushed?b.step(s.p,anim.dir):-1;
+      for(const box of s.boxes)if(box!==dest){const [x,y]=xy(box);ball(c,x,y,b.goalSet.has(box));}
+      if(pushed){const a=xy(s.p),z=xy(dest);ball(c,a[0]+(z[0]-a[0])*t,a[1]+(z[1]-a[1])*t,b.goalSet.has(dest)&&t>.85);}
+    }else{
+      [px,py]=xy(s.p);
+      for(const box of s.boxes){const [x,y]=xy(box);ball(c,x,y,b.goalSet.has(box));}
+    }
+    if(hint>=0){
+      const n=b.step(s.p,hint);
+      if(n>=0){
+        const [x,y]=xy(n),col=Math.floor(time/250)%2?'#ffcf6a':'#fff1b4';
+        for(const [a,d,dx,dy] of [[2,2,1,1],[30,2,-1,1],[2,30,1,-1],[30,30,-1,-1]]){
+          rect(c,col,x+a+(dx<0?-7:0),y+d+(dy<0?-2:0),7,2);
+          rect(c,col,x+a+(dx<0?-2:0),y+d+(dy<0?-7:0),2,7);
         }
       }
     }
-    return canvas;
-  }
-  function socket(c,x,y,p){
-    // Stepped brass socket with a recessed center.
-    const spans=[8,12,16,18,18,16,12,8];
-    for(let k=0;k<8;k++){
-      const w=spans[k];rect(c,p.socket,x+(24-w)/2,y+4+k*2,w,2);
-    }
-    rect(c,p.ring,x+7,y+6,10,2);rect(c,p.ring,x+5,y+8,2,7);
-    rect(c,p.ring,x+7,y+16,10,2);
-    rect(c,p.seam,x+8,y+9,8,6);
-    rect(c,p.ring,x+11,y+10,2,4);rect(c,p.ring,x+10,y+11,4,2);
-  }
-  function ball(c,x,y){
-    x=Math.round(x);y=Math.round(y);
-    rect(c,'#79664e',x+5,y+20,14,2);rect(c,'#8d795d',x+7,y+21,11,1);
-    const widths=[8,12,16,18,18,18,16,12,8];
-    for(let k=0;k<widths.length;k++){
-      const w=widths[k]; rect(c,'#173e59',x+(24-w)/2,y+3+k*2,w,2);
-    }
-    const inner=[8,12,14,14,14,12,8];
-    for(let k=0;k<inner.length;k++){
-      const w=inner[k];rect(c,k<2?'#59c9ea':k<5?'#269bc9':'#2477a7',x+(24-w)/2,y+5+k*2,w,2);
-    }
-    rect(c,'#a2edf2',x+8,y+7,5,2);rect(c,'#d0f8ee',x+7,y+9,3,2);
-    rect(c,'#53bde0',x+6,y+11,2,3);
-    rect(c,'#185d8b',x+16,y+13,3,3);rect(c,'#15567e',x+10,y+18,6,2);
-    rect(c,'#72d4e6',x+11,y+14,3,1);
-  }
-  function hero(c,x,y,dir,walking){
-    x=Math.round(x);y=Math.round(y);
-    const r=(col,a,b,w,h)=>rect(c,col,x+a,y+b,w,h);
-    const ink='#342e3a', red='#d8473c', light='#fa7060', shade='#9e3034',
-      skin='#f5bd82', skinShade='#d49160', teal='#337c88', blue='#4ca0a5', boot='#504344';
-    r('#766447',5,21,14,2);
-    // Boots and legs alternate during a step.
-    const stride=walking?1:0;
-    r(ink,6,17,5,4+stride);r(ink,13,17,5,4-stride);
-    r(boot,5,19+stride,6,3);r(boot,13,19-stride,6,3);
-    r('#92705c',6,19+stride,3,1);r('#92705c',14,19-stride,3,1);
-    // Coat, sleeves, hands and overalls.
-    r(ink,5,12,14,7);r(ink,3,13,3,5);r(ink,18,13,3,5);
-    r(red,5,13,14,5);r(light,4,14,3,3);r(shade,18,14,2,3);
-    r(skin,4,17,3,2);r(skinShade,18,17,3,2);
-    r(teal,8,13,3,5);r(teal,14,13,3,5);r(blue,9,15,7,4);
-    r('#efb95e',9,14,2,2);r('#efb95e',14,14,2,2);
-    // Face and ears.
-    r(ink,5,5,14,8);r(ink,4,8,2,4);r(ink,18,8,2,4);
-    r(skinShade,6,7,12,6);r(skin,7,7,10,5);
-    if(dir===0){
-      r(shade,6,8,12,4);r(red,7,8,9,2);r('#713c37',8,12,8,1);
-    }else{
-      const eyeX=dir===1?15:dir===3?7:9;
-      r(ink,eyeX,9,2,2);
-      if(dir===2) r(ink,14,9,2,2);
-      r(skinShade,11,12,4,1);
-    }
-    // Red cap with a stepped brim.
-    r(ink,6,2,12,2);r(ink,4,4,16,4);
-    r(shade,5,5,14,3);r(red,6,4,12,3);r(red,8,3,8,2);
-    r(light,8,3,5,1);r(light,6,5,3,1);
-    if(dir!==0) {r(ink,dir===3?3:5,7,dir===2?15:17,2);r(red,dir===3?4:6,7,dir===2?13:15,1);}
-  }
-  function draw(ctx,board,state,layer,anim,hint,time,facing=2){
-    ctx.imageSmoothingEnabled=false;
-    ctx.drawImage(layer,0,0);
-    const xy=i=>[i%board.w*T,Math.floor(i/board.w)*T];
-    let px,py,face=anim?anim.dir:facing;
-    if(anim){
-      const a=xy(anim.from.p),b=xy(state.p),t=1-Math.pow(1-anim.t,2);
-      px=a[0]+(b[0]-a[0])*t;py=a[1]+(b[1]-a[1])*t;
-      const pushed=state.pushes>anim.from.pushes;
-      const dest=pushed?board.step(state.p,anim.dir):-1;
-      for(const box of state.boxes) if(box!==dest){const [x,y]=xy(box);ball(ctx,x,y);}
-      if(pushed){
-        const a=xy(state.p),b=xy(dest);
-        ball(ctx,a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t);
-      }
-    }else{
-      [px,py]=xy(state.p);
-      for(const box of state.boxes){const [x,y]=xy(box);ball(ctx,x,y);}
-    }
-    if(hint>=0){
-      const next=board.step(state.p,hint);
-      if(next>=0){
-        const [x,y]=xy(next),bright=(Math.floor(time/250)%2===0);
-        ctx.fillStyle=bright?'#ffecaa':'#ffcc60';
-        ctx.fillRect(x+2,y+2,5,2);ctx.fillRect(x+2,y+2,2,5);
-        ctx.fillRect(x+17,y+2,5,2);ctx.fillRect(x+20,y+2,2,5);
-        ctx.fillRect(x+2,y+20,5,2);ctx.fillRect(x+2,y+17,2,5);
-        ctx.fillRect(x+17,y+20,5,2);ctx.fillRect(x+20,y+17,2,5);
-      }
-    }
-    hero(ctx,px,py,face,!!anim && anim.t>.2 && anim.t<.8);
+    hero(c,px,py,face,!!anim&&anim.t>.2&&anim.t<.8);
   }
   root.DepotArt={tileLayer,draw,T};
 })(globalThis);

@@ -11,14 +11,14 @@
     }
     return Math.max(0,Math.min(count-1,max));
   }
-  function restore(raw,levels){
+  function restore(raw,levels,capacity=levels.length){
     const fresh=defaults();
     if(!raw||!raw.records||!raw.sessions)return fresh;
     const settings={...fresh.settings,...raw.settings};
     if(raw.version===2){
       const out={...fresh,...raw,settings};
-      if(!Number.isInteger(out.current)||out.current<0||out.current>=levels.length)out.current=0;
-      out.unlockThrough=unlocked(out,levels.length);
+      if(!Number.isInteger(out.current)||out.current<0||out.current>=capacity)out.current=0;
+      out.unlockThrough=unlocked(out,capacity);
       return out;
     }
     if(raw.version!==1)return fresh;

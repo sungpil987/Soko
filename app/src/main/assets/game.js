@@ -1,6 +1,7 @@
 (function(){
   'use strict';
   const E=globalThis.SokoEngine, levels=globalThis.SOKO_LEVELS, art=globalThis.DepotArt;
+  const endless=globalThis.DepotEndless, CAP=endless.LIMIT;
   const $=id=>document.getElementById(id), pad=n=>String(n).padStart(2,'0');
   const PER_CHAPTER=18;
   const chapters=['골목 창고','비밀 정비소','부두 창고','야간 물류센터',
@@ -13,13 +14,13 @@
   const defaults=()=>DepotProgress.defaults();
   let data=defaults(), board, state, history=[], layer, anim=null, pending=null, route=[];
   let hintDir=-1, hintUntil=0, hintJob=0, modal='', frame=0, toastTimer=0, audio=null, facing=2;
-  let padControl=null,pumpTimer=0;
+  let padControl=null,pumpTimer=0,activeLevel=null,solutionHints=new Map();
   const device=typeof window.DepotDevice!=='undefined'?window.DepotDevice:null;
   function load(){
     try{
       const raw=device?device.load():localStorage.getItem('push-depot-v1');
       if(!raw) return;
-      data=DepotProgress.restore(JSON.parse(raw),levels);
+      data=DepotProgress.restore(JSON.parse(raw),levels,CAP);
     }catch(e){data=defaults();}
   }
   function pack(s){return [s.p,s.boxes,s.moves,s.pushes];}
@@ -46,49 +47,67 @@
     for(const k of keys.slice(8)) if(+k!==data.current) delete data.sessions[k];
     save();
   }
-  function unlocked(){return DepotProgress.unlocked(data,levels.length);}
+  function unlocked(){return DepotProgress.unlocked(data,CAP);}
   function clearTransient(){
     anim=null; pending=null; route=[]; hintDir=-1; hintUntil=0; hintJob++;
     if(pumpTimer){clearTimeout(pumpTimer);pumpTimer=0;}
     if(padControl)padControl.cancel();
   }
+  function stateKey(s){return s.p+'|'+s.boxes.join(',');}
+  function fitBoard(){
+    if(!board)return;
+    const well=canvas.parentElement,r=well.getBoundingClientRect();
+    const scale=Math.min(r.width/(board.w*art.T),r.height/(board.h*art.T));
+    if(scale>0){
+      canvas.style.width=(board.w*art.T*scale)+'px';
+      canvas.style.height=(board.h*art.T*scale)+'px';
+    }
+  }
   function openLevel(n){
-    if(n<0||n>=levels.length||n>unlocked()) return;
-    clearTransient(); data.current=n; board=E.parse(levels[n].rows);
+    if(!Number.isSafeInteger(n)||n<0||n>=CAP||n>unlocked()) return;
+    clearTransient();data.current=n;
+    activeLevel=n<levels.length?levels[n]:endless.generate(n,levels);
+    board=E.parse(activeLevel.rows);solutionHints=new Map();
+    if(activeLevel.solution){
+      let s=E.copy(board.initial);
+      for(const d of activeLevel.solution){
+        if(!solutionHints.has(stateKey(s)))solutionHints.set(stateKey(s),d);
+        const next=E.move(board,s,d);if(!next)break;s=next;
+      }
+    }
     const saved=data.sessions[n];
-    state=E.copy(board.initial); history=[];
+    state=E.copy(board.initial);history=[];
     if(saved&&valid(saved.s)){
       state=unpack(saved.s);
-      if(Array.isArray(saved.h)) history=saved.h.filter(valid).slice(-600).map(unpack);
+      if(Array.isArray(saved.h))history=saved.h.filter(valid).slice(-600).map(unpack);
     }
     facing=2;
-    canvas.width=board.w*art.T; canvas.height=board.h*art.T;
-    canvas.style.setProperty('--ratio',board.w/board.h);
-    layer=art.tileLayer(board,Math.floor(n/PER_CHAPTER));
-    closeSheet(); update(); saveSession(); paint();
-    if(E.won(board,state)) showWin();
+    canvas.width=board.w*art.T;canvas.height=board.h*art.T;
+    layer=art.tileLayer(board,Math.floor(n/PER_CHAPTER)%8);
+    closeSheet();update();saveSession();fitBoard();paint();
+    if(E.won(board,state))showWin();
   }
   function update(){
-    const n=data.current, ch=Math.floor(n/PER_CHAPTER);
-    $('chapterChip').textContent='CHAPTER '+pad(ch+1);
-    $('chapterName').textContent=chapters[ch];
-    $('chapterProgress').textContent=Array.from({length:PER_CHAPTER},(_,i)=>!!data.records[ch*PER_CHAPTER+i]).filter(Boolean).length+' / '+PER_CHAPTER;
+    const n=data.current,ch=Math.floor(n/PER_CHAPTER),generated=n>=levels.length;
+    $('chapterChip').textContent=generated?'ENDLESS '+pad(n-levels.length+1):'CHAPTER '+pad(ch+1);
+    $('chapterName').textContent=generated?'무한 창고':chapters[ch];
+    $('chapterProgress').textContent=generated?'자동 생성':Array.from({length:PER_CHAPTER},(_,i)=>!!data.records[ch*PER_CHAPTER+i]).filter(Boolean).length+' / '+PER_CHAPTER;
     $('levelNo').textContent=pad(n+1);
-    $('levelTotal').textContent='/ '+levels.length;
+    $('levelTotal').textContent=generated?'/ ∞':'/ '+levels.length;
     $('moves').textContent=state.moves;
     $('pushes').textContent=state.pushes;
-    $('boardFrame').dataset.theme=String(ch);
+    $('boardFrame').dataset.theme=String(ch%8);
     const count=state.boxes.filter(b=>board.goalSet.has(b)).length;
     $('placed').textContent=count+' / '+board.goals.length;
     $('socketDots').innerHTML=Array.from({length:board.goals.length},(_,i)=>'<span class="socket-dot '+(i<count?'filled':'')+'"></span>').join('');
     $('undoBtn').disabled=!history.length;
     $('resetBtn').disabled=state.moves===0;
     $('hintBtn').disabled=E.won(board,state);
-    if(hintDir<0) $('tipText').textContent=E.won(board,state)?'스테이지 완료! 다음 도전을 준비하세요.':
-      n===0?'구슬을 밀어 둥근 목표에 놓아 보세요.':
+    if(hintDir<0) $('tipText').textContent=E.won(board,state)?'스테이지 완료!':
+      n===0?'구슬을 밀어 금색 목표에 놓아 보세요.':
       n===1?'구슬은 한 번에 하나만 밀 수 있어요.':
-      n===2?'구슬은 당길 수 없으니 밀기 전에 살펴보세요.':
-      '구슬 '+board.goals.length+'개를 목표에 놓으세요. 방향을 바꾸며 밀 수 있어요.';
+      n===2?'구슬은 당길 수 없어요.':
+      '별 3개 목표 · 이동 '+(activeLevel.movePar||Math.max(12,activeLevel.par*5+8))+'회 / 밀기 '+(activeLevel.par+2)+'회 이내';
   }
   function paint(t=performance.now()){
     if(!board||!layer) return;
@@ -143,8 +162,9 @@
   }
   function pulse(){if(data.settings.vibration&&device){try{device.pulse();}catch(e){}}}
   function stars(s,n){
-    const par=levels[n].par;
-    return s.pushes<=par+2 && s.moves<=Math.max(12,par*5+8)?3:s.pushes<=par+6?2:1;
+    const level=activeLevel,par=level.par,movePar=level.movePar||Math.max(12,par*5+8);
+    return s.pushes<=par+2 && s.moves<=movePar?3:
+      s.pushes<=par+6 && (!level.endless||s.moves<=Math.ceil(movePar*1.6))?2:1;
   }
   function record(){
     const n=data.current, value={stars:stars(state,n),moves:state.moves,pushes:state.pushes};
@@ -196,28 +216,38 @@
   function closeSheet(){modal='';overlay.hidden=true;}
   function showWin(){
     if(!E.won(board,state)||modal==='win') return;
-    const rating=stars(state,data.current), last=data.current===levels.length-1;
+    const rating=stars(state,data.current), last=data.current>=CAP-1;
     showSheet('win','STAGE CLEAR',pad(data.current+1)+' 스테이지 완료',
       '<div class="win-stars">'+[1,2,3].map(i=>star(i<=rating)).join('')+'</div>'+
       '<p>이동 '+state.moves+'회 · 밀기 '+state.pushes+'회</p>'+
-      '<p class="muted">최소 밀기 '+levels[data.current].par+'회</p>'+
+      '<p class="muted">'+(activeLevel.certified===false?'기준 밀기 ':'최소 밀기 ')+activeLevel.par+'회</p>'+
       '<div class="action-row"><button class="action" data-action="stages">목록</button>'+
       '<button class="action" data-action="replay">다시하기</button>'+
       (last?'':'<button class="action primary" data-action="next">다음 스테이지</button>')+'</div>');
   }
-  function showStages(ch=Math.floor(data.current/PER_CHAPTER)){
-    if(!Number.isInteger(ch)||ch<0||ch>=chapters.length)return;
-    const ranks=['입문','초급','중급','고급','숙련','전문','마스터','전설'];
+  function showStages(ch=Math.min(8,Math.floor(data.current/PER_CHAPTER)),page=0){
+    if(!Number.isInteger(ch)||ch<0||ch>8)return;
+    const ranks=['입문','초급','중급','고급','숙련','전문','마스터','전설','무한'];
     const completed=Object.keys(data.records).length;
     const totalStars=Object.values(data.records).reduce((sum,r)=>sum+(r.stars||0),0);
-    let html='<p class="muted">완료 '+completed+' / '+levels.length+' · 별 '+totalStars+' / '+levels.length*3+'</p>';
+    let html='<p class="muted">완료 '+completed+' · 별 '+totalStars+'</p>';
     html+='<div class="chapter-tabs" aria-label="구역 선택">';
-    for(let i=0;i<chapters.length;i++){
+    for(let i=0;i<9;i++){
       html+='<button class="chapter-tab" data-action="chapter" data-index="'+i+'" aria-pressed="'+(i===ch)+'">'+
-        '<b>'+pad(i+1)+'</b><span>'+ranks[i]+'</span></button>';
+        '<b>'+(i===8?'∞':pad(i+1))+'</b><span>'+ranks[i]+'</span></button>';
     }
-    html+='</div><div class="chapter-section"><h3>'+pad(ch+1)+' · '+chapters[ch]+' · '+ranks[ch]+'</h3><div class="stage-grid">';
-    for(let n=ch*PER_CHAPTER;n<Math.min((ch+1)*PER_CHAPTER,levels.length);n++){
+    let start=ch*PER_CHAPTER,end=start+PER_CHAPTER;
+    if(ch===8){
+      const maxPage=Math.max(0,Math.floor((unlocked()-levels.length)/PER_CHAPTER));
+      page=Math.max(0,Math.min(maxPage,Number.isSafeInteger(page)?page:0));
+      start=levels.length+page*PER_CHAPTER;end=Math.min(CAP,start+PER_CHAPTER);
+      html+='<div class="page-nav"><button class="action" data-action="page" data-index="'+(page-1)+'" '+(page===0?'disabled':'')+'>이전</button>'+
+        '<label><input id="pageInput" type="number" min="1" max="'+(maxPage+1)+'" value="'+(page+1)+'" aria-label="페이지 번호"> 페이지</label>'+
+        '<button class="action" data-action="jump">이동</button>'+
+        '<button class="action" data-action="page" data-index="'+(page+1)+'" '+(page>=maxPage?'disabled':'')+'>다음</button></div>';
+    }
+    html+='<div class="chapter-section"><h3>'+(ch===8?'무한 창고 · '+(page+1)+' 페이지':pad(ch+1)+' · '+chapters[ch]+' · '+ranks[ch])+'</h3><div class="stage-grid">';
+    for(let n=start;n<end;n++){
       const r=data.records[n],locked=n>unlocked();
       html+='<button class="stage-cell '+(n===data.current?'current':'')+'" data-action="stage" data-index="'+n+'" '+(locked?'disabled':'')+' aria-label="스테이지 '+(n+1)+(locked?' 잠김':'')+'">'+pad(n+1)+
         (locked?icon('lock','icon lock'):r?'<span class="mini-stars">'+Array.from({length:r.stars},()=>star()).join('')+'</span>':'<span class="muted">열림</span>')+'</button>';
@@ -254,6 +284,12 @@
     if(modal||E.won(board,state)) return;
     if(padControl)padControl.cancel();
     route=[];pending=null;hintDir=-1;
+    const known=solutionHints.get(stateKey(state));
+    if(known!==undefined){
+      hintDir=known;hintUntil=performance.now()+4500;
+      $('tipText').textContent='힌트 · '+directions[hintDir]+'쪽으로 이동하세요.';
+      toast(directions[hintDir]+'쪽으로 이동');redraw();return;
+    }
     const token=++hintJob, search=new E.HintSearch(board,state,20000), started=performance.now();
     $('tipText').textContent='다음 이동을 찾고 있어요…';
     function work(){
@@ -285,7 +321,9 @@
     switch(b.dataset.action){
       case 'close':closeSheet();paint();break;
       case 'stages':showStages();break;
-      case 'chapter':showStages(Number(b.dataset.index));break;
+      case 'chapter':showStages(Number(b.dataset.index),Number(b.dataset.index)===8?Math.max(0,Math.floor((data.current-levels.length)/PER_CHAPTER)):0);break;
+      case 'page':showStages(8,Number(b.dataset.index));break;
+      case 'jump':showStages(8,Number($('pageInput').value)-1);break;
       case 'help':showHelp();break;
       case 'stage':openLevel(Number(b.dataset.index));break;
       case 'next':openLevel(data.current+1);break;
@@ -380,5 +418,7 @@
   };
   window.addEventListener('blur',()=>{if(padControl)padControl.cancel();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){if(padControl)padControl.cancel();if(state)saveSession();}});
+  if(typeof ResizeObserver!=='undefined')new ResizeObserver(fitBoard).observe(canvas.parentElement);
+  window.addEventListener('resize',fitBoard);
   load();openLevel(data.current);
 })();

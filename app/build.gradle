@@ -7,8 +7,8 @@ android {
         applicationId 'com.sungpil.sokodepot'
         minSdk 23
         targetSdk 33
-        versionCode 2
-        versionName '1.1.0'
+        versionCode 3
+        versionName '1.2.0'
     }
     // Public test key keeps sideloaded builds upgradeable. Replace it for distribution.
     def testKey = rootProject.file('.gradle/depot-test.jks')

@@ -26,6 +26,7 @@ jobs:
           node tools/test-pad.js
           node tools/test-progress.js
           node tools/test-engine.js
+          node tools/test-endless.js
       - name: Install browser test tools
         run: |
           npm install --no-save --no-package-lock --ignore-scripts playwright@1.55.1
@@ -41,11 +42,11 @@ jobs:
       - name: Build installable APK
         run: bash tools/build-apk.sh
       - name: Package APK
-        run: cp build/cli/PushDepot-1.1.0.apk PushDepot-1.1.0.apk
+        run: cp build/cli/PushDepot-1.2.0.apk PushDepot-1.2.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: PushDepot-1.1.0
-          path: PushDepot-1.1.0.apk
+          name: PushDepot-1.2.0
+          path: PushDepot-1.2.0.apk
           if-no-files-found: error
 
       - name: Save APK in repository
@@ -53,10 +54,12 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p apk
-          cp PushDepot-1.1.0.apk apk/PushDepot-1.1.0.apk
+          cp PushDepot-1.2.0.apk apk/PushDepot-1.2.0.apk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apk/PushDepot-1.1.0.apk
+          mkdir -p previews
+          cp artifacts/*.png previews/
+          git add apk/PushDepot-1.2.0.apk previews/
           if ! git diff --cached --quiet; then
             git commit -m "Add built Push Depot APK [skip ci]"
             git push origin HEAD:main

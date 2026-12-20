@@ -6,7 +6,7 @@ const path=require('node:path');
 const { pathToFileURL }=require('node:url');
 const fs=require('node:fs');
 (async()=>{
-  const browser=await chromium.launch({headless:true});
+  const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{})});
   const url=pathToFileURL(path.resolve('app/src/main/assets/index.html')).href;
   fs.mkdirSync('artifacts',{recursive:true});
   try{
@@ -114,6 +114,31 @@ const fs=require('node:fs');
       assert.equal(await page.locator('#levelNo').textContent(),'144');
       const lastBounds=await page.evaluate(()=>({w:document.documentElement.scrollWidth,h:document.documentElement.scrollHeight}));
       assert(lastBounds.w<=size.width&&lastBounds.h<=size.height,JSON.stringify(lastBounds));
+      // Completing the campaign unlocks deterministic endless stages.
+      await page.evaluate(()=>{
+        const v=JSON.parse(localStorage.getItem('push-depot-v1'));
+        v.current=144;v.unlockThrough=144;v.sessions={};
+        v.records=Object.fromEntries(Array.from({length:144},(_,i)=>[i,{stars:2,moves:20,pushes:10}]));
+        window.name='depot-test:'+JSON.stringify(v);
+      });
+      await page.reload();
+      await page.waitForFunction(()=>document.querySelector('#levelNo').textContent==='145');
+      assert.equal(await page.locator('#chapterName').textContent(),'무한 창고');
+      if(size.width===360) await page.screenshot({path:'artifacts/mobile-endless.png'});
+      await page.locator('#hintBtn').click();
+      await page.waitForFunction(()=>document.querySelector('#tipText').textContent.includes('힌트'));
+      await page.locator('#stagesBtn').click();
+      assert.equal(await page.locator('.stage-cell').first().getAttribute('data-index'),'144');
+      await page.locator('#closeBtn').click();
+      await page.reload();
+      assert.equal(await page.locator('#levelNo').textContent(),'145');
+      const controls=await page.evaluate(()=>{
+        const p=document.querySelector('.pad').getBoundingClientRect();
+        const a=document.querySelector('.utility-bar').getBoundingClientRect();
+        const d=document.querySelector('.dpad').getBoundingClientRect();
+        return {width:p.width,height:p.height,apart:a.bottom<d.top};
+      });
+      assert(controls.width>=50&&controls.height>=43&&controls.apart,JSON.stringify(controls));
       assert.deepEqual(errors,[]);
       await context.close();
     }

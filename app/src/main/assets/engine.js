@@ -121,8 +121,8 @@
   }
   // A* on pushes, with minimum matching of boxes to static reverse-push distances.
   class HintSearch {
-    constructor(b,s,limit=20000) {
-      this.b=b; this.limit=limit; this.expanded=0;
+    constructor(b,s,limit=20000,trace=false) {
+      this.trace=trace; this.start=copy(s); this.b=b; this.limit=limit; this.expanded=0;
       this.heap=new Heap(); this.seen=new Map(); this.cache=new Map();
       const boxes=s.boxes.slice().sort((a,c)=>a-c), area=reach(b,s.p,boxes);
       const key=boxes.join(',')+'|'+area.min, h=this.heuristic(boxes);
@@ -152,7 +152,26 @@
       while(this.heap.length && budget-->0 && this.expanded<this.limit) {
         const n=this.heap.pop();
         if(this.seen.get(n.key)!==n.g) continue;
-        if(n.boxes.every(x=>b.goalSet.has(x))) return {status:'solved',dir:n.first,pushes:n.g};
+        if(n.boxes.every(x=>b.goalSet.has(x))){
+          const result={status:'solved',dir:n.first,pushes:n.g};
+          if(this.trace){
+            const pushes=[];let node=n;
+            while(node.parent){pushes.push({at:node.p,dir:node.dir});node=node.parent;}
+            pushes.reverse();
+            let state=copy(this.start),path=[];
+            for(const push of pushes){
+              const support=b.step(push.at,(push.dir+2)%4),walk=walkPath(b,state,support);
+              if(!walk)throw new Error('Invalid traced path');
+              for(const d of walk.concat(push.dir)){
+                const next=move(b,state,d);
+                if(!next)throw new Error('Invalid traced move');
+                path.push(d);state=next;
+              }
+            }
+            result.solution=path;
+          }
+          return result;
+        }
         this.expanded++;
         const area=reach(b,n.p,n.boxes);
         for(let i=0;i<n.boxes.length;i++) for(let d=0;d<4;d++) {
@@ -165,7 +184,9 @@
           if(this.seen.has(key) && this.seen.get(key)<=g) continue;
           this.seen.set(key,g);
           const first=n.first>=0?n.first:(support===n.p?d:area.first[support]);
-          this.heap.push({p:box,boxes,g,f:g+h,first,key});
+          const child={p:box,boxes,g,f:g+h,first,key};
+          if(this.trace){child.parent=n;child.dir=d;}
+          this.heap.push(child);
         }
       }
       if(!this.heap.length) return {status:'impossible'};
