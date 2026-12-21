@@ -141,8 +141,9 @@ public class MainActivity extends Activity {
   List<Photo> extras=new ArrayList<>();for(List<Photo> g:twins)for(int i=1;i<g.size();i++)if(!locked(g.get(i)))extras.add(g.get(i));
   hero.addView(label(ready?bytes(total(extras)):bytes(total(photos)),34,white,true));
   hero.addView(label(ready?"중복 사본 "+extras.size()+"장 정리 가능":"접근 가능한 사진 용량 · 분석 중에도 둘러볼 수 있어요",14,white,false));
-  if(!extras.isEmpty())hero.addView(btn("중복 사본만 검토함에 추가",mint,ink,()->add(extras)),-1,-2);
+  if(!extras.isEmpty())hero.addView(btn("중복 사본만 검토함에 추가",mint,ink,()->{for(List<Photo> g:twins)selected.remove(g.get(0).key());add(extras);}),-1,-2);
   gap(l);l.addView(hero,-1,-2);
+  if(ready&&photos.isEmpty())l.addView(label("표시할 사진이 없어. 접근 권한과 기기 저장소를 확인해 줘.",14,grey,false));
   if(!full())row(l,"일부 사진만 허용됨","사진을 추가하거나 전체 접근 허용",this::ask);
   if(ready){
    row(l,"완전히 같은 사진    "+twins.size()+"묶음","파일 내용 일치 · 한 장씩 보관 추천",()->groups(true));
@@ -269,9 +270,11 @@ public class MainActivity extends Activity {
  void review(){
   page("검토함");List<Photo> list=filter(p->selected.contains(p.key())&&!locked(p));
   if(list.isEmpty()){body.addView(label("아직 선택한 사진이 없어. 사진 오른쪽 위의 +를 누르면 여기에 모여.",16,grey,false));return;}
+  List<Photo> batch=list.subList(0,Math.min(list.size(),2000));
+  if(batch.size()<list.size())body.addView(label("이번에 검토할 첫 2,000장만 표시해. 나머지 "+(list.size()-2000)+"장은 검토함에 남아.",14,grey,false));
   LinearLayout actions=box(true);
-  actions.addView(btn("비우기",bg,green,()->dialog("선택을 모두 해제할까?","원본은 그대로 유지돼.",()->{selected.clear();save();render();})));
-  flex(actions,btn("휴지통으로 이동",red,white,()->trash(list)));body.addView(actions);grid(list,false);
+  actions.addView(btn("전체 해제",bg,green,()->dialog("선택을 모두 해제할까?","원본은 그대로 유지돼.",()->{selected.clear();save();render();})));
+  flex(actions,btn("휴지통으로 이동",red,white,()->trash(batch)));body.addView(actions);grid(batch,false);
  }
  void grid(List<Photo> list,boolean compare){
   LinearLayout info=box(true);flex(info,label(list.size()+"장 · "+bytes(total(list)),14,grey,true));
@@ -313,11 +316,11 @@ public class MainActivity extends Activity {
   Dialog dlg=new Dialog(this,android.R.style.Theme_Material_NoActionBar);
   LinearLayout l=box(false);l.setPadding(d(10),d(36),d(10),d(36));l.setBackgroundColor(0xff102520);
   TextView details=label("",13,white,false);details.setMaxLines(5);
-  ImageView im=new ImageView(this);im.setScaleType(ImageView.ScaleType.FIT_CENTER);
+  ZoomView im=new ZoomView(this);
   LinearLayout controls=box(true),move=box(true);
   int[] pos={start};boolean[] changed={false};
   Runnable draw=new Runnable(){public void run(){
-   Photo p=list.get(pos[0]);image(im,p,1600);
+   Photo p=list.get(pos[0]);im.scale(1,0,0);image(im,p,2048);
    details.setText(p.name+"\n"+p.date+" "+p.day+"요일  ·  "+p.folder+"  ·  "+bytes(p.size)+"\n"+p.width+" × "+p.height+"   "+p.tags);
    controls.removeAllViews();move.removeAllViews();
    flex(move,btn("‹ 이전",ink,white,()->{pos[0]=(pos[0]+list.size()-1)%list.size();run();}));
@@ -335,7 +338,7 @@ public class MainActivity extends Activity {
  }
  void trash(List<Photo> list){
   if(confirming)return;
-  if(list.size()>2000){toast("한 번에 2,000장까지 가능해. 선택을 줄여 줘.");return;}
+
   dialog(list.size()+"장을 휴지통으로 보낼까?",bytes(total(list))+" · 시스템에서 한 번 더 확인해. 복구 가능 기간은 갤러리에서 확인해 줘.",()->{
    confirming=true;
    new Thread(()->{
