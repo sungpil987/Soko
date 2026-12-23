@@ -166,6 +166,8 @@ public class MainActivity extends Activity {
    List<Photo> big=new ArrayList<>(photos);big.sort(Comparator.comparingLong((Photo p)->p.size).reversed());
    open("용량 상위 100개",big.subList(0,Math.min(100,big.size())),false);
   });
+  String today=new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.KOREA).format(new Date());
+  category(l,"오늘 촬영·저장",p->p.date.equals(today));
   category(l,"최근 7일",p->!p.old(7)&&p.time>0);
   category(l,"1년 이상 지난 파일",p->p.old(365));
   row(l,"종류별로 찾기","스크린샷 · 메신저 · GIF · AI 분류",()->go(2));
@@ -229,7 +231,7 @@ public class MainActivity extends Activity {
  void groups(boolean exact){
   push(()->{page(exact?"중복 파일":"비슷한 사진");List<List<Photo>> data=exact?twins:similar;
    body.addView(label("첫 항목이 보관 추천이야. 묶음을 눌러 비교해 봐.",14,grey,false));
-   listRows(data,i->data.get(i).get(0).date,i->open("파일 비교",data.get(i),true));
+   listRows(data,i->(data.get(i).get(0).video?"영상 ":"사진 ")+data.get(i).get(0).date,i->open("파일 비교",data.get(i),true));
   });
  }
  void listRows(List<List<Photo>> data,IntFunction<String> name,IntConsumer click){
@@ -263,7 +265,8 @@ public class MainActivity extends Activity {
   row(l,"날짜별","촬영일 기준 · 없으면 저장일",()->by("날짜별",p->p.date+"  "+p.day+"요일"));
   row(l,"월별","연도와 월로 모아 보기",()->by("월별",p->p.date.substring(0,7)));
   gap(l);l.addView(label("요일별",19,ink,true));
-  category(l,"작년까지의 오늘",p->p.old(360)&&p.date.endsWith(new java.text.SimpleDateFormat("-MM-dd",Locale.KOREA).format(new Date())));
+  String anniversary=new java.text.SimpleDateFormat("-MM-dd",Locale.KOREA).format(new Date());
+  category(l,"지난해까지의 오늘",p->p.old(360)&&p.date.endsWith(anniversary));
   for(String day:"월 화 수 목 금 토 일".split(" "))category(l,day+"요일",p->day.equals(p.day));
  }
  Set<String> members(String name){return new HashSet<>(prefs.getStringSet("in:"+name,Collections.emptySet()));}
@@ -328,14 +331,19 @@ public class MainActivity extends Activity {
   actions.addView(btn("전체 해제",bg,green,()->dialog("선택을 모두 해제할까?","원본은 그대로 유지돼.",()->{selected.clear();save();render();})));
   flex(actions,btn("휴지통으로 이동",red,white,()->trash(batch)));body.addView(actions);grid(batch,false);
  }
+ List<Photo> chosenHere(List<Photo> list){
+  List<Photo> out=new ArrayList<>();for(Photo p:list)if(selected.contains(p.key())&&!locked(p))out.add(p);
+  return out;
+ }
  void grid(List<Photo> list,boolean compare){
   LinearLayout info=box(true);flex(info,label(list.size()+"개 · "+bytes(total(list)),14,grey,true));
   if(!list.isEmpty()&&tab!=3&&!compare)info.addView(btn("모두 선택",mint,green,()->dialog("검토함에 추가할까?","보호 사진을 제외한 이 목록 전체가 선택돼.",()->add(list))));
+  GridView g=new GridView(this);
   if(!compare&&tab!=3&&!list.isEmpty()&&pages.size()>1)info.addView(btn("정렬",bg,green,()->{
    new AlertDialog.Builder(this).setTitle("보기 순서").setItems(new String[]{"최신순","오래된 순","용량 큰 순","영상 길이순","파일명순"},(a,i)->{
     Comparator<Photo> time=Comparator.comparingLong(p->p.time);
     list.sort(i==0?time.reversed():i==1?time:i==2?Comparator.comparingLong((Photo p)->p.size).reversed():i==3?Comparator.comparingLong((Photo p)->p.duration).reversed():Comparator.comparing(p->p.name));
-    open("정렬 결과",list,false);
+    ((BaseAdapter)g.getAdapter()).notifyDataSetChanged();g.setSelection(0);
    }).show();
   }));
   body.addView(info);
@@ -343,7 +351,24 @@ public class MainActivity extends Activity {
   if(compare)body.addView(btn("추천 1개 남기고 나머지 검토함에 추가",mint,green,()->{
    selected.remove(list.get(0).key());add(list.subList(1,list.size()));
   }),-1,-2);
-  GridView g=new GridView(this);int cols=compare?2:3;g.setNumColumns(cols);g.setHorizontalSpacing(d(4));g.setVerticalSpacing(d(4));fill(body,g);
+  if(tab!=3){
+   LinearLayout quick=box(true);
+   flex(quick,btn("선택 항목 보호",bg,green,()->{
+    List<Photo> chosen=chosenHere(list);
+    if(chosen.isEmpty()){toast("오른쪽 위 +로 항목을 선택해 줘");return;}
+    dialog(chosen.size()+"개 보호하기","이 목록에서 선택한 항목을 검토함에서 빼고 보호할게.",()->{
+     for(Photo p:chosen){safe.add(p.key());selected.remove(p.key());}save();if(ready)regroup();go(tab);
+    });
+   }));
+   flex(quick,btn("선택 항목 삭제",bg,red,()->{
+    List<Photo> chosen=chosenHere(list);
+    if(chosen.isEmpty()){toast("오른쪽 위 +로 항목을 선택해 줘");return;}
+    if(chosen.size()>2000){toast("검토함에서 2,000개씩 처리할 수 있어");return;}
+    trash(chosen);
+   }));
+   body.addView(quick,-1,-2);
+  }
+  int cols=compare?2:3;g.setNumColumns(cols);g.setHorizontalSpacing(d(4));g.setVerticalSpacing(d(4));fill(body,g);
   g.setAdapter(new BaseAdapter(){
    public int getCount(){return list.size();}
    public Object getItem(int i){return list.get(i);}

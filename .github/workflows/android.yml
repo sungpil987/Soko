@@ -24,5 +24,6 @@ jobs:
         run: |
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add apk/PhotoSort-2.0.apk
+          zip -j apk/PhotoSort-2.0-APK.zip apk/PhotoSort-2.0.apk
+          git add apk/PhotoSort-2.0.apk apk/PhotoSort-2.0-APK.zip
           git commit -m 'Package PhotoSort 2.0 [skip ci]' && git push
