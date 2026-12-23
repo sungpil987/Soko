@@ -3,11 +3,11 @@ android {
  namespace 'kr.peter.photosort'
  compileSdk 35
  defaultConfig {
-  applicationId 'kr.peter.photosort.v2'
+  applicationId 'kr.peter.photosort.drawer'
   minSdk 30
   targetSdk 35
-  versionCode 2
-  versionName '2.0'
+  versionCode 3
+  versionName '3.0'
   resConfigs 'ko','en'
  }
  compileOptions {
@@ -16,6 +16,7 @@ android {
  }
 }
 dependencies {
+ implementation 'androidx.core:core:1.13.1'
  implementation 'com.google.mlkit:image-labeling:17.0.9'
  testImplementation 'junit:junit:4.13.2'
 }

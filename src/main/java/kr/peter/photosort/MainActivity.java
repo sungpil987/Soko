@@ -120,7 +120,7 @@ public class MainActivity extends Activity {
  void page(String title){
   root.removeAllViews();progress=null;
   LinearLayout head=box(true);
-  if(pages.size()>1)head.addView(btn("‹ 뒤로",bg,green,this::onBackPressed));
+  if(pages.size()>1||tab==0)head.addView(btn(pages.size()>1?"‹ 뒤로":"‹ 홈",bg,green,this::onBackPressed));
   TextView h=label(title,23,ink,true);h.setMaxLines(2);flex(head,h);
   head.addView(btn("검색",bg,green,this::search));root.addView(head,-1,-2);
   body=box(false);fill(root,body);
@@ -139,7 +139,7 @@ public class MainActivity extends Activity {
   row(l,title,list.size()+"개  ·  "+bytes(total(list)),()->open(title,list,false));
  }
  void home(){
-  page("사진서랍 2");LinearLayout l=scroll(),hero=box(false);hero.setBackground(shape(ink,24));hero.setPadding(d(10),d(12),d(10),d(14));
+  page("사진 · 동영상");LinearLayout l=scroll(),hero=box(false);hero.setBackground(shape(ink,24));hero.setPadding(d(10),d(12),d(10),d(14));
   progress=label(status,14,0xffcdf1c0,true);hero.addView(progress);
   List<Photo> extras=new ArrayList<>();for(List<Photo> g:twins)for(int i=1;i<g.size();i++)if(!locked(g.get(i)))extras.add(g.get(i));
   hero.addView(label(ready?bytes(total(extras)):bytes(total(photos)),34,white,true));

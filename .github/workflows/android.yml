@@ -15,15 +15,15 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - run: gradle testDebugUnitTest assembleDebug --stacktrace
-      - run: mkdir -p apk && cp build/outputs/apk/debug/*-debug.apk apk/PhotoSort-2.0.apk && apksigner_path=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1) && "$apksigner_path" verify apk/PhotoSort-2.0.apk
+      - run: mkdir -p apk && cp build/outputs/apk/debug/*-debug.apk apk/Drawer-3.0.apk && apksigner_path=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1) && "$apksigner_path" verify apk/Drawer-3.0.apk
       - uses: actions/upload-artifact@v4
         with:
           name: PhotoSort
-          path: apk/PhotoSort-2.0.apk
+          path: apk/Drawer-3.0.apk
       - if: github.ref == 'refs/heads/main'
         run: |
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          zip -j apk/PhotoSort-2.0-APK.zip apk/PhotoSort-2.0.apk
-          git add apk/PhotoSort-2.0.apk apk/PhotoSort-2.0-APK.zip
-          git commit -m 'Package PhotoSort 2.0 [skip ci]' && git push
+          zip -j -q apk/Drawer-3.0-APK.zip apk/Drawer-3.0.apk
+          git add apk/Drawer-3.0.apk apk/Drawer-3.0-APK.zip
+          git commit -m 'Package Drawer 3.0 [skip ci]' && git push
