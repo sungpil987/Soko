@@ -39,4 +39,18 @@ public class PhotoTest {
   Photo a=p(1,0,"");String key=a.key();a.modified++;
   assertNotEquals(key,a.key());
  }
+ @Test public void videoRules(){
+  Photo a=p(1,7,"a"),b=p(1,7,"a");b.video=true;b.duration=2100;
+  assertNotEquals(a.key(),b.key());assertFalse(b.reason().isEmpty());
+  for(boolean exact:new boolean[]{true,false})assertTrue(Photo.groups(Arrays.asList(a,b),exact,Collections.emptySet()).isEmpty());
+  a.video=true;a.duration=8000;a.digest="b";
+  assertTrue(Photo.groups(Arrays.asList(a,b),false,Collections.emptySet()).isEmpty());
+  a.duration=3000;assertEquals(1,Photo.groups(Arrays.asList(a,b),false,Collections.emptySet()).size());
+ }
+ @Test public void burstRules(){
+  Photo a=p(1,1,""),b=p(2,2,""),c=p(3,3,"");
+  a.time=7000;b.time=4000;c.time=2000;
+  assertEquals(1,Photo.bursts(Arrays.asList(a,b,c),Collections.emptySet()).size());
+  c.video=true;assertTrue(Photo.bursts(Arrays.asList(a,b,c),Collections.emptySet()).isEmpty());
+ }
 }

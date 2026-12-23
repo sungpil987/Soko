@@ -69,15 +69,17 @@ public class MainActivity extends Activity {
   if(access())scan();else welcome();
  }
  boolean granted(String permission){return checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;}
- boolean full(){return granted(Build.VERSION.SDK_INT>=33?Manifest.permission.READ_MEDIA_IMAGES:Manifest.permission.READ_EXTERNAL_STORAGE);}
- boolean access(){return full()||Build.VERSION.SDK_INT>=34&&granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED);}
+ boolean images(){return granted(Build.VERSION.SDK_INT>=33?Manifest.permission.READ_MEDIA_IMAGES:Manifest.permission.READ_EXTERNAL_STORAGE);}
+ boolean videos(){return granted(Build.VERSION.SDK_INT>=33?Manifest.permission.READ_MEDIA_VIDEO:Manifest.permission.READ_EXTERNAL_STORAGE);}
+ boolean full(){return images()&&videos();}
+ boolean access(){return images()||videos()||Build.VERSION.SDK_INT>=34&&granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED);}
  void ask(){
-  requestPermissions(Build.VERSION.SDK_INT>=34?new String[]{Manifest.permission.READ_MEDIA_IMAGES,Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED}:
-   new String[]{Build.VERSION.SDK_INT==33?Manifest.permission.READ_MEDIA_IMAGES:Manifest.permission.READ_EXTERNAL_STORAGE},8);
+  requestPermissions(Build.VERSION.SDK_INT>=34?new String[]{Manifest.permission.READ_MEDIA_IMAGES,Manifest.permission.READ_MEDIA_VIDEO,Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED}:
+    Build.VERSION.SDK_INT==33?new String[]{Manifest.permission.READ_MEDIA_IMAGES,Manifest.permission.READ_MEDIA_VIDEO}:new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},8);
  }
  void welcome(){
   root.removeAllViews();pages.clear();root.addView(label("사진서랍",34,ink,true));
-  root.addView(label("사진을 정리하고 소중한 한 장을 남겨요.\n\n기기에서만 분석해요. 접근을 허용한 사진만 볼 수 있어요. 삭제는 검토 후 시스템 확인을 거쳐요.",16,grey,false));
+  root.addView(label("사진과 동영상을 함께 정리해요.\n\n기기에서만 분석해요. 접근을 허용한 사진만 볼 수 있어요. 미리보기에서 바로 삭제하거나 검토함에 모아 정리할 수 있어요.",16,grey,false));
   gap(root);root.addView(btn("사진 접근 허용",green,white,this::ask),-1,-2);
   root.addView(btn("앱 설정 열기",bg,green,()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())))),-1,-2);
  }
@@ -87,7 +89,7 @@ public class MainActivity extends Activity {
  void scan(){
   if(!access()){welcome();return;}
   int token=++version;if(job!=null)job.cancel(true);
-  busy=true;ready=false;status="사진 목록을 불러오는 중";photos=new ArrayList<>();twins.clear();similar.clear();go(0);
+  busy=true;ready=false;status="사진 목록을 불러오는 중";photos=new ArrayList<>();twins.clear();similar.clear();bursts.clear();go(0);
   Scanner scanner=new Scanner(getApplicationContext());
   job=scanPool.submit(()->{
    try{
@@ -95,20 +97,21 @@ public class MainActivity extends Activity {
     runOnUiThread(()->{
      if(token!=version)return;photos=list;Set<String> active=new HashSet<>();
      for(Photo p:list)if(!locked(p))active.add(p.key());
-     selected.retainAll(active);save();status="기기에서 분석 중 · "+list.size()+"장";if(pages.size()==1)render();
+     selected.retainAll(active);save();status="기기에서 분석 중 · "+list.size()+"개";if(pages.size()==1)render();
     });
-    scanner.analyze(list,n->runOnUiThread(()->{if(token==version){status="분석 중   "+n+" / "+list.size()+"장";if(progress!=null)progress.setText(status);}}));
+    scanner.analyze(list,n->runOnUiThread(()->{if(token==version){status="분석 중   "+n+" / "+list.size()+"개";if(progress!=null)progress.setText(status);}}));
     if(Thread.currentThread().isInterrupted())return;
     runOnUiThread(()->{
      if(token!=version)return;
-     ready=true;busy=false;regroup();status="분석 완료  ·  "+photos.size()+"장";
+     ready=true;busy=false;regroup();status="분석 완료  ·  "+photos.size()+"개";
      if(scanner.missed+scanner.untagged>0)status+="  ·  일부 분석 실패 "+(scanner.missed+scanner.untagged)+"건";
      if(pages.size()==1)render();else toast(status);
     });
    }catch(Exception e){runOnUiThread(()->{if(token==version){busy=false;status="분석 중단 · 권한 확인 후 다시 시도해 줘";go(0);}});}
   });
  }
- void regroup(){twins=Photo.groups(photos,true,safe);similar=Photo.groups(photos,false,safe);}
+ List<List<Photo>> bursts=new ArrayList<>();
+ void regroup(){bursts=Photo.bursts(photos,safe);twins=Photo.groups(photos,true,safe);similar=Photo.groups(photos,false,safe);}
  void go(int t){tab=t;pages.clear();push(new Runnable[]{this::home,this::timeline,this::albums,this::review}[t]);}
  void push(Runnable r){pages.push(r);render();}
  void render(){if(!pages.isEmpty())pages.peek().run();}
@@ -133,27 +136,39 @@ public class MainActivity extends Activity {
  }
  void category(LinearLayout l,String title,Predicate<Photo> rule){
   List<Photo> list=filter(rule);if(list.isEmpty())return;
-  row(l,title,list.size()+"장  ·  "+bytes(total(list)),()->open(title,list,false));
+  row(l,title,list.size()+"개  ·  "+bytes(total(list)),()->open(title,list,false));
  }
  void home(){
-  page("사진서랍");LinearLayout l=scroll(),hero=box(false);hero.setBackground(shape(ink,24));hero.setPadding(d(10),d(12),d(10),d(14));
+  page("사진서랍 2");LinearLayout l=scroll(),hero=box(false);hero.setBackground(shape(ink,24));hero.setPadding(d(10),d(12),d(10),d(14));
   progress=label(status,14,0xffcdf1c0,true);hero.addView(progress);
   List<Photo> extras=new ArrayList<>();for(List<Photo> g:twins)for(int i=1;i<g.size();i++)if(!locked(g.get(i)))extras.add(g.get(i));
   hero.addView(label(ready?bytes(total(extras)):bytes(total(photos)),34,white,true));
-  hero.addView(label(ready?"중복 사본 "+extras.size()+"장 정리 가능":"접근 가능한 사진 용량 · 분석 중에도 둘러볼 수 있어요",14,white,false));
+  hero.addView(label(ready?"중복 사본 "+extras.size()+"개 정리 가능":"접근 가능한 전체 용량 · 분석 중에도 둘러볼 수 있어요",14,white,false));
   if(!extras.isEmpty())hero.addView(btn("중복 사본만 검토함에 추가",mint,ink,()->{for(List<Photo> g:twins)selected.remove(g.get(0).key());add(extras);}),-1,-2);
   gap(l);l.addView(hero,-1,-2);
   if(ready&&photos.isEmpty())l.addView(label("표시할 사진이 없어. 접근 권한과 기기 저장소를 확인해 줘.",14,grey,false));
-  if(!full())row(l,"일부 사진만 허용됨","사진을 추가하거나 전체 접근 허용",this::ask);
+  if(!full())row(l,"접근 권한이 제한됨","사진과 동영상 접근 설정",this::ask);
+  List<Photo> movies=filter(p->p.video),pics=filter(p->!p.video);
+  gap(l);LinearLayout library=box(true);
+  flex(library,btn("사진  "+pics.size()+"\n"+bytes(total(pics)),mint,ink,()->open("모든 사진",pics,false)));
+  library.addView(new Space(this),d(8),1);
+  flex(library,btn("동영상  "+movies.size()+"\n"+bytes(total(movies)),green,white,()->push(this::moviePage)));
+  l.addView(library,-1,-2);
   if(ready){
-   row(l,"완전히 같은 사진    "+twins.size()+"묶음","파일 내용 일치 · 한 장씩 보관 추천",()->groups(true));
-   row(l,"비슷한 사진    "+similar.size()+"묶음","구도와 밝기 비교 · 직접 선택",()->groups(false));
-   category(l,"어둡거나 밝은 사진",p->p.valid&&(p.tone<32||p.tone>230));
-   category(l,"흐림 의심 · 디테일이 적은 사진",p->p.valid&&p.sharp<9&&p.tone>=32&&p.tone<=230&&!p.screen());
+   List<Photo> suspects=filter(p->!locked(p)&&!p.reason().isEmpty());
+   row(l,"정리 후보   "+suspects.size()+"개",bytes(total(suspects))+"  ·  이유별 확인  ·  보호 항목 제외",()->push(this::cleanup));
+   row(l,"완전 중복   "+twins.size()+"묶음","사진과 동영상 · 파일 내용 일치",()->groups(true));
+   groupRow(l,"비슷한 사진",similar,false);
+   groupRow(l,"연속 촬영",bursts,false);
+   groupRow(l,"비슷한 동영상",similar,true);
   }
-  category(l,"지난 스크린샷 · 30일 이상",p->p.screen()&&System.currentTimeMillis()-p.time>2592000000L);
-  category(l,"대용량 · 5 MB 이상",p->p.size>=5000000);
-  category(l,"전체 사진",p->true);
+  row(l,"용량 큰 순서로 보기","사진과 영상 함께 보기 · 상위 100개",()->{
+   List<Photo> big=new ArrayList<>(photos);big.sort(Comparator.comparingLong((Photo p)->p.size).reversed());
+   open("용량 상위 100개",big.subList(0,Math.min(100,big.size())),false);
+  });
+  category(l,"최근 7일",p->!p.old(7)&&p.time>0);
+  category(l,"1년 이상 지난 파일",p->p.old(365));
+  row(l,"종류별로 찾기","스크린샷 · 메신저 · GIF · AI 분류",()->go(2));
   row(l,busy?"분석 중지":"다시 분석",busy?"완료한 결과는 기기에 캐시돼요":"새 사진과 변경 사항 반영",()->{
    if(busy){version++;job.cancel(true);busy=false;status="분석 중지됨";render();}else scan();
   });
@@ -161,7 +176,7 @@ public class MainActivity extends Activity {
  }
  void add(List<Photo> list){
   int n=selected.size();for(Photo p:list)if(!locked(p))selected.add(p.key());
-  save();toast((selected.size()-n)+"장 추가됨 · 보호 사진 제외");go(3);
+  save();toast((selected.size()-n)+"개 추가됨 · 보호 항목 제외");go(3);
  }
  void search(){
   EditText q=new EditText(this);q.setHint("예: 금요일, 2026-12, 음식, cat");
@@ -181,10 +196,40 @@ public class MainActivity extends Activity {
    }catch(Exception ignored){runOnUiThread(()->{if(key.equals(v.getTag()))v.setImageResource(android.R.drawable.ic_menu_report_image);});}
   });
  }
+ void groupRow(LinearLayout l,String title,List<List<Photo>> source,boolean video){
+  List<List<Photo>> data=new ArrayList<>();
+  for(List<Photo> group:source)if(group.get(0).video==video)data.add(group);
+  String hint=source==twins?"파일 내용 일치":video?"대표 화면이 비슷하고 길이 차이 1.5초 이내":source==bursts?"같은 폴더 · 3초 간격 이내 3장 이상":"구도와 밝기가 비슷한 사진";
+  row(l,title+"   "+data.size()+"묶음",hint,()->push(()->{
+   page(title);body.addView(label(hint+" · 직접 비교 후 선택",13,grey,false));
+   listRows(data,i->data.get(i).get(0).date,i->open(title,data.get(i),true));
+  }));
+ }
+ void cleanup(){
+  page("정리 후보");LinearLayout l=scroll();
+  l.addView(label("추천은 틀릴 수 있어. 보호 항목은 제외했어. 사진을 눌러 이유를 보고 바로 삭제하거나 +로 모아 봐.",14,grey,false));
+  Map<String,List<Photo>> bins=new LinkedHashMap<>();
+  for(Photo p:photos)if(!locked(p)&&!p.reason().isEmpty())bins.computeIfAbsent(p.reason(),x->new ArrayList<>()).add(p);
+  if(bins.isEmpty())l.addView(label("지금은 정리 후보가 없어.",16,ink,true));
+  bins.forEach((reason,items)->row(l,reason,items.size()+"개 · "+bytes(total(items)),()->open(reason,items,false)));
+ }
+ void moviePage(){
+  page("동영상");LinearLayout l=scroll();
+  if(filter(p->p.video).isEmpty())row(l,"표시할 영상이 없어","접근 권한 확인",this::ask);
+  category(l,"전체 동영상",p->p.video);
+  category(l,"화면 녹화",Photo::recording);
+  category(l,"짧은 클립 · 10초 이하",p->p.video&&p.duration>0&&p.duration<=10000);
+  category(l,"긴 영상 · 10분 이상",p->p.video&&p.duration>=600000);
+  category(l,"대용량 · 100 MB 이상",p->p.video&&p.size>=100000000);
+  category(l,"4K급 · 긴 변 3840 이상",p->p.video&&Math.max(p.width,p.height)>=3840);
+  category(l,"세로 영상",p->p.video&&p.height>p.width);
+  category(l,"가로 영상",p->p.video&&p.width>p.height);
+  if(ready){groupRow(l,"중복 동영상",twins,true);groupRow(l,"비슷한 동영상",similar,true);}
+ }
  void groups(boolean exact){
-  push(()->{page(exact?"중복 사진":"비슷한 사진");List<List<Photo>> data=exact?twins:similar;
-   body.addView(label("첫 사진이 보관 추천이야. 묶음을 눌러 비교해 봐.",14,grey,false));
-   listRows(data,i->data.get(i).get(0).date,i->open("사진 비교",data.get(i),true));
+  push(()->{page(exact?"중복 파일":"비슷한 사진");List<List<Photo>> data=exact?twins:similar;
+   body.addView(label("첫 항목이 보관 추천이야. 묶음을 눌러 비교해 봐.",14,grey,false));
+   listRows(data,i->data.get(i).get(0).date,i->open("파일 비교",data.get(i),true));
   });
  }
  void listRows(List<List<Photo>> data,IntFunction<String> name,IntConsumer click){
@@ -203,7 +248,7 @@ public class MainActivity extends Activity {
     }
     List<Photo> g=data.get(i);
     for(int j=0;j<3;j++){ImageView im=(ImageView)line.getChildAt(j);im.setVisibility(j<g.size()?0:8);if(j<g.size())image(im,g.get(j),240);}
-    ((TextView)line.getChildAt(3)).setText(name.apply(i)+"\n"+g.size()+"장   ›");return line;
+    ((TextView)line.getChildAt(3)).setText(name.apply(i)+"\n"+g.size()+"개   ›");return line;
    }
   });lv.setOnItemClickListener((a,b,i,id)->click.accept(i));
  }
@@ -218,6 +263,7 @@ public class MainActivity extends Activity {
   row(l,"날짜별","촬영일 기준 · 없으면 저장일",()->by("날짜별",p->p.date+"  "+p.day+"요일"));
   row(l,"월별","연도와 월로 모아 보기",()->by("월별",p->p.date.substring(0,7)));
   gap(l);l.addView(label("요일별",19,ink,true));
+  category(l,"작년까지의 오늘",p->p.old(360)&&p.date.endsWith(new java.text.SimpleDateFormat("-MM-dd",Locale.KOREA).format(new Date())));
   for(String day:"월 화 수 목 금 토 일".split(" "))category(l,day+"요일",p->day.equals(p.day));
  }
  Set<String> members(String name){return new HashSet<>(prefs.getStringSet("in:"+name,Collections.emptySet()));}
@@ -230,12 +276,18 @@ public class MainActivity extends Activity {
   for(String name:names()){
    String q=prefs.getString("rule:"+name,"");Set<String> ids=members(name);
    List<Photo> list=filter(p->ids.contains(p.key())||p.matches(q));
-   row(l,name,list.size()+"장  ·  "+(q.isEmpty()?"직접 추가":q),()->push(()->{
+   row(l,name,list.size()+"개  ·  "+(q.isEmpty()?"직접 추가":q),()->push(()->{
     page(name);body.addView(btn("자동 분류 조건 수정 · 앨범 삭제",mint,green,()->edit(name,null)),-1,-2);grid(list,false);
    }));
   }
   row(l,"기기 폴더","원본 저장 위치별",()->by("기기 폴더",p->p.folder));
   category(l,"보호한 사진 · 즐겨찾기",this::locked);
+  category(l,"대용량 사진 · 5 MB 이상",p->!p.video&&p.size>=5000000);
+  category(l,"GIF",p->p.name.toLowerCase(Locale.ROOT).endsWith(".gif"));
+  category(l,"RAW 원본",p->p.matches(".dng,.arw,.nef,.cr2,.cr3,.raf"));
+  category(l,"카메라",p->p.folder.equalsIgnoreCase("Camera"));
+  category(l,"편집본 · 내보낸 파일",p->p.matches("edited,편집,export,capcut,jspyt,jogic,lightroom"));
+  category(l,"파노라마 · 긴 이미지",p->!p.video&&Math.min(p.width,p.height)>0&&Math.max(p.width,p.height)>2.5*Math.min(p.width,p.height));
   category(l,"스크린샷",Photo::screen);
   category(l,"다운로드",p->p.matches("download,다운로드"));
   category(l,"메신저",p->p.matches("kakao,카카오,telegram,whatsapp,messenger"));
@@ -271,17 +323,26 @@ public class MainActivity extends Activity {
   page("검토함");List<Photo> list=filter(p->selected.contains(p.key())&&!locked(p));
   if(list.isEmpty()){body.addView(label("아직 선택한 사진이 없어. 사진 오른쪽 위의 +를 누르면 여기에 모여.",16,grey,false));return;}
   List<Photo> batch=list.subList(0,Math.min(list.size(),2000));
-  if(batch.size()<list.size())body.addView(label("이번에 검토할 첫 2,000장만 표시해. 나머지 "+(list.size()-2000)+"장은 검토함에 남아.",14,grey,false));
+  if(batch.size()<list.size())body.addView(label("이번에 검토할 첫 2,000개만 표시해. 나머지 "+(list.size()-2000)+"개은 검토함에 남아.",14,grey,false));
   LinearLayout actions=box(true);
   actions.addView(btn("전체 해제",bg,green,()->dialog("선택을 모두 해제할까?","원본은 그대로 유지돼.",()->{selected.clear();save();render();})));
   flex(actions,btn("휴지통으로 이동",red,white,()->trash(batch)));body.addView(actions);grid(batch,false);
  }
  void grid(List<Photo> list,boolean compare){
-  LinearLayout info=box(true);flex(info,label(list.size()+"장 · "+bytes(total(list)),14,grey,true));
+  LinearLayout info=box(true);flex(info,label(list.size()+"개 · "+bytes(total(list)),14,grey,true));
   if(!list.isEmpty()&&tab!=3&&!compare)info.addView(btn("모두 선택",mint,green,()->dialog("검토함에 추가할까?","보호 사진을 제외한 이 목록 전체가 선택돼.",()->add(list))));
+  if(!compare&&tab!=3&&!list.isEmpty()&&pages.size()>1)info.addView(btn("정렬",bg,green,()->{
+   new AlertDialog.Builder(this).setTitle("보기 순서").setItems(new String[]{"최신순","오래된 순","용량 큰 순","영상 길이순","파일명순"},(a,i)->{
+    Comparator<Photo> time=Comparator.comparingLong(p->p.time);
+    list.sort(i==0?time.reversed():i==1?time:i==2?Comparator.comparingLong((Photo p)->p.size).reversed():i==3?Comparator.comparingLong((Photo p)->p.duration).reversed():Comparator.comparing(p->p.name));
+    open("정렬 결과",list,false);
+   }).show();
+  }));
   body.addView(info);
   if(list.isEmpty()){body.addView(label("사진이 없어.",16,grey,false));return;}
-  if(compare)body.addView(label("추천은 참고용이야. 사진을 눌러 크게 비교해 봐.",13,grey,false));
+  if(compare)body.addView(btn("추천 1개 남기고 나머지 검토함에 추가",mint,green,()->{
+   selected.remove(list.get(0).key());add(list.subList(1,list.size()));
+  }),-1,-2);
   GridView g=new GridView(this);int cols=compare?2:3;g.setNumColumns(cols);g.setHorizontalSpacing(d(4));g.setVerticalSpacing(d(4));fill(body,g);
   g.setAdapter(new BaseAdapter(){
    public int getCount(){return list.size();}
@@ -298,7 +359,7 @@ public class MainActivity extends Activity {
     }
     image((ImageView)cell.getChildAt(0),p,compare?480:320);
     TextView foot=(TextView)cell.getChildAt(1),tick=(TextView)cell.getChildAt(2);
-    foot.setText(compare?(i==0?"보관 추천  ":"")+p.width+"×"+p.height+"\n"+bytes(p.size):p.date.substring(2)+" "+p.day);
+    foot.setText((p.video?"▶ "+p.length()+"  ":"")+(compare?(i==0?"보관 추천  ":"")+p.width+"×"+p.height+"\n"+bytes(p.size):bytes(p.size)+"\n"+p.date.substring(2)+" "+p.day));
     foot.setBackgroundColor(compare&&i==0?green:0x85000000);
     boolean on=selected.contains(p.key());
     tick.setText(locked(p)?"★":on?"✓":"+");tick.setGravity(Gravity.CENTER);tick.setBackground(shape(on?red:0x99000000,24));
@@ -312,16 +373,39 @@ public class MainActivity extends Activity {
   if(locked(p)){toast("보호된 사진이야");return false;}
   if(!selected.add(p.key()))selected.remove(p.key());save();reviewTab.setText("검토 "+selected.size());return true;
  }
+ void playVideo(Photo p){
+  Dialog player=new Dialog(this,android.R.style.Theme_Material_NoActionBar);
+  LinearLayout layout=box(false);layout.setPadding(0,d(42),0,d(44));
+  layout.addView(btn("닫기",ink,white,player::dismiss),-1,-2);
+  FrameLayout frame=new FrameLayout(this);fill(layout,frame);
+  VideoView video=new VideoView(this);
+  frame.addView(video,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER));
+  player.setContentView(layout);player.setOnDismissListener(v->video.stopPlayback());player.show();
+  MediaController bar=new MediaController(this);video.setMediaController(bar);bar.setAnchorView(video);
+  video.setOnErrorListener((v,x,y)->{toast("이 형식은 재생할 수 없어");player.dismiss();return true;});
+  video.setVideoURI(Scanner.uri(p));video.start();
+ }
  void preview(List<Photo> list,int start,BaseAdapter adapter){
   Dialog dlg=new Dialog(this,android.R.style.Theme_Material_NoActionBar);
   LinearLayout l=box(false);l.setPadding(d(10),d(36),d(10),d(36));l.setBackgroundColor(0xff102520);
   TextView details=label("",13,white,false);details.setMaxLines(5);
   ZoomView im=new ZoomView(this);
-  LinearLayout controls=box(true),move=box(true);
+  LinearLayout controls=box(true),move=box(true),tools=box(true);
   int[] pos={start};boolean[] changed={false};
   Runnable draw=new Runnable(){public void run(){
    Photo p=list.get(pos[0]);im.scale(1,0,0);image(im,p,2048);
-   details.setText(p.name+"\n"+p.date+" "+p.day+"요일  ·  "+p.folder+"  ·  "+bytes(p.size)+"\n"+p.width+" × "+p.height+"   "+p.tags);
+   tools.removeAllViews();
+   if(p.video)flex(tools,btn("▶ "+p.length(),green,white,()->playVideo(p)));
+   flex(tools,btn("공유",ink,white,()->{
+    Intent share=new Intent(Intent.ACTION_SEND).setType(p.video?"video/*":"image/*").putExtra(Intent.EXTRA_STREAM,Scanner.uri(p)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    startActivity(Intent.createChooser(share,"공유"));
+   }));
+   if(!locked(p))flex(tools,btn("바로 삭제",red,white,()->{
+    new AlertDialog.Builder(MainActivity.this).setTitle(p.name).setItems(new String[]{"휴지통으로 이동","영구 삭제 · 복구 불가"},(a,i)->{
+     dlg.dismiss();removeFiles(Collections.singletonList(p),true,i==1);
+    }).setNegativeButton("취소",null).show();
+   }));
+   details.setText((p.reason().isEmpty()?"":p.reason()+"\n")+p.name+"\n"+p.date+" "+p.day+"요일  ·  "+p.folder+"  ·  "+bytes(p.size)+"\n"+p.width+" × "+p.height+"   "+p.tags);
    controls.removeAllViews();move.removeAllViews();
    flex(move,btn("‹ 이전",ink,white,()->{pos[0]=(pos[0]+list.size()-1)%list.size();run();}));
    flex(move,btn((pos[0]+1)+" / "+list.size(),ink,white,()->dlg.dismiss()));
@@ -333,13 +417,14 @@ public class MainActivity extends Activity {
    }));
    flex(controls,btn(selected.contains(p.key())?"선택 해제":"검토 추가",green,white,()->{if(toggle(p))run();}));
   }};
-  l.addView(btn("닫기",ink,white,dlg::dismiss),-1,-2);fill(l,im);l.addView(details);l.addView(move);gap(l);l.addView(controls);
+  l.addView(btn("닫기",ink,white,dlg::dismiss),-1,-2);fill(l,im);l.addView(details);l.addView(tools);l.addView(move);gap(l);l.addView(controls);
   dlg.setContentView(l);dlg.setOnDismissListener(v->{if(changed[0]&&ready)regroup();if(tab==3||changed[0])go(tab);else adapter.notifyDataSetChanged();});dlg.show();draw.run();
  }
- void trash(List<Photo> list){
+ void trash(List<Photo> list){removeFiles(new ArrayList<>(list),false,false);}
+ void removeFiles(List<Photo> list,boolean direct,boolean permanent){
   if(confirming)return;
 
-  dialog(list.size()+"장을 휴지통으로 보낼까?",bytes(total(list))+" · 시스템에서 한 번 더 확인해. 복구 가능 기간은 갤러리에서 확인해 줘.",()->{
+  Runnable request=()->{
    confirming=true;
    new Thread(()->{
     try{
@@ -348,20 +433,23 @@ public class MainActivity extends Activity {
       if(isDestroyed()||isFinishing())return;
       ArrayList<android.net.Uri> uris=new ArrayList<>();
       for(Photo p:list){
-       if(!valid.contains(p.key())||locked(p)||!selected.contains(p.key())){confirming=false;toast("사진이 변경됐어. 다시 확인해 줘.");scan();return;}
+       if(!valid.contains(p.key())||locked(p)||(!direct&&!selected.contains(p.key()))){confirming=false;toast("사진이 변경됐어. 다시 확인해 줘.");scan();return;}
        uris.add(Scanner.uri(p));
       }
       try{
-       PendingIntent intent=MediaStore.createTrashRequest(getContentResolver(),uris,true);
+       PendingIntent intent=permanent?MediaStore.createDeleteRequest(getContentResolver(),uris):MediaStore.createTrashRequest(getContentResolver(),uris,true);
        startIntentSenderForResult(intent.getIntentSender(),42,null,0,0,0);
-      }catch(Exception e){confirming=false;toast("휴지통 요청 실패 · 사진 접근 권한을 확인해 줘");}
+      }catch(Exception e){confirming=false;toast("삭제 요청 실패 · 사진 접근 권한을 확인해 줘");}
      });
-    }catch(Exception e){runOnUiThread(()->{confirming=false;toast("사진 상태를 확인할 수 없어 중단했어");});}
+    }catch(Exception e){runOnUiThread(()->{confirming=false;toast("파일 상태를 확인할 수 없어 중단했어");});}
    }).start();
-  });
+  };
+  if(permanent)dialog("영구 삭제할까?",list.get(0).name+"\n휴지통을 거치지 않아 복구할 수 없어.",request);
+  else if(direct)request.run();
+  else dialog(list.size()+"개를 휴지통으로 보낼까?",bytes(total(list))+" · 시스템에서 한 번 더 확인해.",request);
  }
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
-  if(request==42){confirming=false;if(result==RESULT_OK){cache.evictAll();toast("휴지통 처리 결과를 다시 확인 중이야");scan();}else toast("취소했어. 검토 목록은 유지돼.");}
+  if(request==42){confirming=false;if(result==RESULT_OK){cache.evictAll();toast("삭제 처리 결과를 다시 확인 중이야");scan();}else toast("취소했어. 검토 목록은 유지돼.");}
  }
 }

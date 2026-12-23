@@ -18,7 +18,8 @@ import com.google.mlkit.vision.label.*;
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions;
 
 class Scanner {
- static Uri uri(Photo p){return ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI,p.id);}
+ static final Uri VIDEO=android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+ static Uri uri(Photo p){return ContentUris.withAppendedId(p.video?VIDEO:Media.EXTERNAL_CONTENT_URI,p.id);}
  static final String[][] subjects={
   {"음식","food","meal","cuisine","dessert","bread","pizza","cake","sushi","fruit","vegetable","lunch","breakfast","dish","meat","snack"},
   {"카페","coffee","tea","cappuccino","latte","drink","cafe","café","cup"},
@@ -27,6 +28,16 @@ class Scanner {
   {"자연","sky","flower","tree","plant","beach","sunset","sea","mountain","landscape","lake","forest","cloud","garden","snow","ocean","water"},
   {"건축","building","city","architecture","house","tower","skyscraper","bridge","room"},
   {"문서","document","receipt","paper","text","book","handwriting","menu","poster"},
+  {"반려견","dog","puppy","dog breed"},
+  {"고양이","cat","kitten"},
+  {"여행","airplane","train","airport","vacation","tourism","landmark","hotel"},
+  {"바다","beach","ocean","sea","coast","surfing"},
+  {"꽃","flower","rose","petal","bouquet"},
+  {"결혼식","bride","wedding","groom","wedding dress"},
+  {"운동","fitness","sport","gym","exercise","running","cycling","football","basketball"},
+  {"패션","clothing","fashion","dress","shoe","sunglasses","jewelry"},
+  {"디저트","cake","dessert","pastry","bread","cookie","chocolate"},
+  {"공연","concert","stage","music","musician","guitar","microphone"},
   {"자동차","car","vehicle","truck","wheel","tire","automotive"}
  };
  final ContentResolver cr;
@@ -36,16 +47,22 @@ class Scanner {
  List<Photo> read(){
   List<Photo> list=new ArrayList<>();
   SimpleDateFormat date=new SimpleDateFormat("yyyy-MM-dd",Locale.KOREA),day=new SimpleDateFormat("E",Locale.KOREA);
+  for(boolean video:new boolean[]{false,true}){
+   if(android.os.Build.VERSION.SDK_INT>=33&&ctx.checkSelfPermission(video?"android.permission.READ_MEDIA_VIDEO":"android.permission.READ_MEDIA_IMAGES")!=0&&
+     (android.os.Build.VERSION.SDK_INT<34||ctx.checkSelfPermission("android.permission.READ_MEDIA_VISUAL_USER_SELECTED")!=0))continue;
   String[] cols={"_id","_display_name","_size","datetaken","date_added","date_modified","bucket_display_name","width","height","is_favorite"};
-  try(Cursor c=cr.query(Media.EXTERNAL_CONTENT_URI,cols,"is_trashed=0 AND is_pending=0",null,"datetaken DESC")){
+  if(video){cols=Arrays.copyOf(cols,11);cols[10]="duration";}
+  try(Cursor c=cr.query(video?VIDEO:Media.EXTERNAL_CONTENT_URI,cols,"is_trashed=0 AND is_pending=0",null,"datetaken DESC")){
    if(c==null)throw new IllegalStateException();
    while(c.moveToNext()){
     Photo p=new Photo();p.id=c.getLong(0);p.name=Objects.toString(c.getString(1),"사진");p.size=c.getLong(2);
     p.time=c.getLong(3);if(p.time<=0)p.time=c.getLong(4)*1000;
     p.date=date.format(new Date(p.time));p.day=day.format(new Date(p.time));p.modified=c.getLong(5);
     p.folder=Objects.toString(c.getString(6),"기타");p.width=c.getInt(7);p.height=c.getInt(8);p.star=c.getInt(9)==1;
+    p.video=video;if(video)p.duration=c.getLong(10);
     list.add(p);
    }
+  }
   }
   list.sort(Comparator.comparingLong((Photo p)->p.time).reversed());
   return list;
@@ -90,7 +107,7 @@ class Scanner {
      }
     }
     boolean dirty=!p.valid,cacheable=true;
-    if(p.digest.isEmpty() && sizes.get(p.size)>1){p.digest=digest(p);dirty=true;if(p.digest.isEmpty())missed++;}
+    if(p.digest.isEmpty() && p.size>0 && sizes.get(p.size)>1){p.digest=digest(p);dirty=true;if(p.digest.isEmpty())missed++;}
     if(!p.valid){
      try{
       Bitmap b=cr.loadThumbnail(uri(p),new Size(320,320),null);
